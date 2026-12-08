@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
+import type { TransactionPeriod } from "@/lib/api-contracts";
 
-export type Period = "7d" | "15d" | "30d" | "all";
+export type Period = TransactionPeriod;
 
 interface PeriodSelectorProps {
   value: Period;
@@ -20,6 +21,8 @@ export function PeriodSelector({ value, onChange }: PeriodSelectorProps) {
       {periods.map((period) => (
         <button
           key={period.value}
+          type="button"
+          aria-pressed={value === period.value}
           onClick={() => onChange(period.value)}
           className={cn(
             "px-4 py-2 text-sm font-medium rounded-md transition-all duration-200",

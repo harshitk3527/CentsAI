@@ -49,16 +49,18 @@ Transaction routes require `Authorization: Bearer <token>`. Registration and log
 | --- | --- | --- |
 | POST | `/api/v1/users/register` | `email`, `username`, `password` |
 | POST | `/api/v1/users/login` | `email`, `password` |
-| GET | `/api/v1/users/{userId}/transactions` | |
+| GET | `/api/v1/users/{userId}/transactions?period=7d&page=1` | |
 | POST | `/api/v1/users/{userId}/transaction` | `amount`, optional `category`, `date`, and `type` (`expense` or `credit`) |
 | POST | `/api/v1/users/ai/{userId}/transaction` | `prompt` |
 | PATCH | `/api/v1/users/{userId}/transaction/{transactionId}` | Any of `amount`, `category`, `date` |
 | DELETE | `/api/v1/users/{userId}/transaction/{transactionId}` | |
-| GET | `/api/v1/users/{userId}/budget?month=YYYY-MM` | |
+| GET | `/api/v1/users/{userId}/budget?month=YYYY-MM&includeTotals=1` | |
 | PUT | `/api/v1/users/{userId}/budget?month=YYYY-MM` | `amount` in INR, or `null` to clear that month’s budget |
 | POST | `/api/v1/users/{userId}/insights` | Optional `days` from 1 to 7 (defaults to 7) |
 
 The transaction routes return salary entries in `credits` and preserve the expense-only arrays. If `month` is omitted, the budget endpoint uses the current calendar month in `APP_TIME_ZONE`. A prompt without identifiable expenses or salary credits with positive amounts returns HTTP 400.
+
+The dashboard starts with the last seven calendar days, including today in `APP_TIME_ZONE`. A transaction request with `period` or `page` returns up to 25 newest-first expenses and salary credits in `transactions`, a total row count, and spending summaries for that period. The accepted periods are `7d`, `15d`, `30d`, and `all`. Requests without either parameter use the original response. The budget endpoint includes full-month spending and salary in paise when `includeTotals=1`.
 
 ## Build and deployment
 

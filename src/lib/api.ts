@@ -5,13 +5,16 @@ import {
   apiMessageSchema,
   authResponseSchema,
   googleSignInResponseSchema,
+  monthlyBudgetDetailsSchema,
   monthlyBudgetResponseSchema,
   spendingInsightResponseSchema,
+  transactionPageSchema,
   transactionResponseSchema,
   type AllTransactionsResponse,
   type ApiMessageResponse,
   type AuthResponse,
   type TransactionResponse,
+  type TransactionPeriod,
   type TransactionType,
 } from "./api-contracts";
 
@@ -94,6 +97,16 @@ export const api = {
     return readResponse(res, allTransactionsResponseSchema, "Failed to fetch transactions");
   },
 
+  async getTransactionPage(period: TransactionPeriod, page: number, signal: AbortSignal) {
+    const userId = getUserId();
+    if (!userId) throw new Error("User not authenticated");
+
+    const query = new URLSearchParams({ period, page: String(page) });
+    const res = await fetch(`${API_BASE_URL}/users/${userId}/transactions?${query}`, { headers: authHeaders(), signal });
+    if (res.status === 401 && !signal.aborted) auth.logout();
+    return readResponse(res, transactionPageSchema, "Failed to fetch transactions");
+  },
+
   async addTransaction(amount: number, category?: string, date?: string, type: TransactionType = "expense"): Promise<TransactionResponse> {
     const userId = getUserId();
 
@@ -172,6 +185,16 @@ export const api = {
     const query = month ? `?${new URLSearchParams({ month })}` : "";
     const res = await fetch(`${API_BASE_URL}/users/${userId}/budget${query}`, { headers: authHeaders(), signal });
     return readResponse(res, monthlyBudgetResponseSchema, "Failed to load monthly budget");
+  },
+
+  async getMonthlyBudgetDetails(month: string | undefined, signal: AbortSignal) {
+    const userId = getUserId();
+    if (!userId) throw new Error("User not authenticated");
+
+    const query = new URLSearchParams({ includeTotals: "1" });
+    if (month) query.set("month", month);
+    const res = await fetch(`${API_BASE_URL}/users/${userId}/budget?${query}`, { headers: authHeaders(), signal });
+    return readResponse(res, monthlyBudgetDetailsSchema, "Failed to load monthly budget");
   },
 
   async setMonthlyBudget(month: string, amount: number | null) {

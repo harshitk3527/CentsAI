@@ -54,12 +54,7 @@ export function TransactionList({ transactions, onUpdate }: TransactionListProps
   const [isEditLoading, setIsEditLoading] = useState(false);
   const [isDeleteLoading, setIsDeleteLoading] = useState(false);
 
-  const sortedExpenses = [...transactions].sort(
-    (a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime()
-  );
-
-  // Group expenses by date
-  const groupedExpenses = sortedExpenses.reduce<Record<string, Transaction[]>>((acc, expense) => {
+  const groupedExpenses = transactions.reduce<Record<string, Transaction[]>>((acc, expense) => {
     (acc[expense.transactionDate] ??= []).push(expense);
     return acc;
   }, {});

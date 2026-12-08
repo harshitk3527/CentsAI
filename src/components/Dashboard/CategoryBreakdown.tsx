@@ -1,27 +1,10 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { getCategoryConfig, getCategoryTotals } from "@/lib/categories";
-import type { Expense } from "@/lib/api";
-import type { Period } from "./PeriodSelector";
+import { getCategoryConfig } from "@/lib/categories";
+import type { TransactionPage } from "@/lib/api-contracts";
 
 interface CategoryBreakdownProps {
-  expenses: Expense[];
-  period: Period;
-}
-
-function getPeriodDays(period: Period): number | null {
-  switch (period) {
-    case "7d": return 7;
-    case "15d": return 15;
-    case "30d": return 30;
-    default: return null;
-  }
-}
-
-function filterByDays(expenses: Expense[], days: number | null): Expense[] {
-  if (days === null) return expenses;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  return expenses.filter((exp) => new Date(exp.transactionDate) >= cutoff);
+  categories: TransactionPage["summary"]["categories"];
+  total: number;
 }
 
 const categoryColors: Record<string, string> = {
@@ -41,17 +24,8 @@ function getCategoryBarColor(category: string): string {
   return (Object.hasOwn(categoryColors, key) ? categoryColors[key] : undefined) ?? "bg-primary";
 }
 
-export function CategoryBreakdown({ expenses, period }: CategoryBreakdownProps) {
-  const days = getPeriodDays(period);
-  const filteredExpenses = filterByDays(expenses, days);
-  const total = filteredExpenses.reduce((sum, exp) => sum + exp.amount, 0);
-  
-  const categoryTotals = getCategoryTotals(filteredExpenses);
-  
-  const sortedCategories = Object.entries(categoryTotals)
-    .sort((a, b) => b[1] - a[1]);
-
-  if (sortedCategories.length === 0) {
+export function CategoryBreakdown({ categories, total }: CategoryBreakdownProps) {
+  if (categories.length === 0) {
     return (
       <Card>
         <CardHeader>
@@ -70,7 +44,7 @@ export function CategoryBreakdown({ expenses, period }: CategoryBreakdownProps) 
         <CardTitle className="text-lg">Category Breakdown</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {sortedCategories.map(([category, amount]) => {
+        {categories.map(({ category, amount }) => {
           const config = getCategoryConfig(category);
           const Icon = config.icon;
           const percentage = total > 0 ? (amount / total) * 100 : 0;

@@ -1,75 +1,23 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TrendingUp, TrendingDown, Crown, ArrowUpRight, ArrowDownRight, Minus } from "lucide-react";
-import { getCategoryConfig, getCategoryTotals } from "@/lib/categories";
-import type { Expense } from "@/lib/api";
+import { getCategoryConfig } from "@/lib/categories";
+import { transactionPeriodDays, type TransactionPage } from "@/lib/api-contracts";
 import type { Period } from "./PeriodSelector";
 
 interface SpendingInsightsProps {
-  expenses: Expense[];
+  summary: TransactionPage["summary"];
   period: Period;
 }
 
-function getPeriodDays(period: Period): number | null {
-  switch (period) {
-    case "7d": return 7;
-    case "15d": return 15;
-    case "30d": return 30;
-    default: return null;
-  }
-}
-
-function filterByDays(expenses: Expense[], days: number | null): Expense[] {
-  if (days === null) return expenses;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  return expenses.filter((exp) => new Date(exp.transactionDate) >= cutoff);
-}
-
-function getPreviousPeriodExpenses(expenses: Expense[], days: number): Expense[] {
-  const now = new Date();
-  const periodStart = new Date();
-  periodStart.setDate(now.getDate() - days);
-  const previousStart = new Date();
-  previousStart.setDate(now.getDate() - days * 2);
-  
-  return expenses.filter((exp) => {
-    const date = new Date(exp.transactionDate);
-    return date >= previousStart && date < periodStart;
-  });
-}
-
-export function SpendingInsights({ expenses, period }: SpendingInsightsProps) {
-  const days = getPeriodDays(period);
-  const currentExpenses = filterByDays(expenses, days);
-  const currentTotal = currentExpenses.reduce((sum, exp) => sum + exp.amount, 0);
-  
-  // Calculate most spending category
-  const categoryTotals = getCategoryTotals(currentExpenses);
-  
-  const topCategory = Object.entries(categoryTotals)
-    .sort((a, b) => b[1] - a[1])[0];
-  
-  const topCategoryConfig = topCategory ? getCategoryConfig(topCategory[0]) : null;
+export function SpendingInsights({ summary, period }: SpendingInsightsProps) {
+  const days = transactionPeriodDays[period];
+  const { spending: currentTotal, previousSpending: previousTotal, categories, expenseCount, daysInPeriod } = summary;
+  const topCategory = categories[0];
+  const topCategoryConfig = topCategory ? getCategoryConfig(topCategory.category) : null;
   const TopCategoryIcon = topCategoryConfig?.icon;
-  
-  // Calculate comparison with previous period
-  let previousTotal = 0;
-  let comparisonLabel = "";
-  let percentChange = 0;
-  
-  if (days) {
-    const previousExpenses = getPreviousPeriodExpenses(expenses, days);
-    previousTotal = previousExpenses.reduce((sum, exp) => sum + exp.amount, 0);
-    comparisonLabel = days === 7 ? "vs last week" : days === 15 ? "vs last 15 days" : "vs last month";
-    percentChange = previousTotal > 0 ? ((currentTotal - previousTotal) / previousTotal) * 100 : 0;
-  }
-  
-  // Calculate daily average
-  const lastExpense = currentExpenses.at(-1);
-  const daysInPeriod = days || (lastExpense
-    ? Math.ceil((new Date().getTime() - new Date(lastExpense.transactionDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
-    : 1);
-  const dailyAverage = currentTotal / Math.max(daysInPeriod, 1);
+  const comparisonLabel = days === 7 ? "vs last week" : days === 15 ? "vs last 15 days" : "vs last month";
+  const percentChange = previousTotal > 0 ? ((currentTotal - previousTotal) / previousTotal) * 100 : 0;
+  const dailyAverage = currentTotal / daysInPeriod;
 
   return (
     <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -117,10 +65,10 @@ export function SpendingInsights({ expenses, period }: SpendingInsightsProps) {
                     <TopCategoryIcon className={`w-4 h-4 ${topCategoryConfig?.color}`} />
                   </div>
                 )}
-                <p className="text-xl font-bold">{topCategory[0]}</p>
+                <p className="text-xl font-bold">{topCategory.category}</p>
               </div>
               <p className="text-sm text-muted-foreground mt-1">
-                ₹{topCategory[1].toFixed(2)} ({((topCategory[1] / currentTotal) * 100).toFixed(0)}% of total)
+                ₹{topCategory.amount.toFixed(2)} ({(currentTotal > 0 ? topCategory.amount / currentTotal * 100 : 0).toFixed(0)}% of total)
               </p>
             </>
           ) : (
@@ -152,9 +100,9 @@ export function SpendingInsights({ expenses, period }: SpendingInsightsProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-3xl font-bold">{currentExpenses.length}</p>
+          <p className="text-3xl font-bold">{expenseCount}</p>
           <p className="text-sm text-muted-foreground mt-1">
-            {Object.keys(categoryTotals).length} categories
+            {categories.length} categories
           </p>
         </CardContent>
       </Card>
