@@ -1,10 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from "recharts";
-import type { Expense } from "@/lib/api";
-import { getCategoryTotals } from "@/lib/categories";
+import type { TransactionPage } from "@/lib/api-contracts";
 
 interface ExpenseChartProps {
-  expenses: Expense[];
+  categories: TransactionPage["summary"]["categories"];
 }
 
 const COLORS = [
@@ -18,12 +17,8 @@ const COLORS = [
   "hsl(215, 20%, 55%)", // gray
 ];
 
-export function ExpenseChart({ expenses }: ExpenseChartProps) {
-  const categoryTotals = getCategoryTotals(expenses);
-
-  const chartData = Object.entries(categoryTotals)
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
+export function ExpenseChart({ categories }: ExpenseChartProps) {
+  const chartData = categories.map(({ category, amount }) => ({ name: category, value: amount }));
 
   if (chartData.length === 0) {
     return (

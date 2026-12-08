@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Pencil, Plus } from "lucide-react";
-import { api } from "@/lib/api";
-import { monthString, type Expense, type MonthlyBudget, type SalaryCredit } from "@/lib/api-contracts";
+import { api, auth } from "@/lib/api";
+import { monthString, type MonthlyBudget, type MonthlyBudgetDetails } from "@/lib/api-contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -20,12 +20,6 @@ import { toast } from "sonner";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
-
-function monthlyTotalInPaise(entries: readonly Expense[], month: string) {
-  return entries.reduce((total, entry) => (
-    entry.transactionDate.slice(0, 7) === month ? total + Math.round(entry.amount * 100) : total
-  ), 0);
-}
 
 export function BudgetEntryDialog({ budget, onSave }: {
   budget: MonthlyBudget | null;
@@ -111,24 +105,27 @@ export function BudgetEntryDialog({ budget, onSave }: {
   );
 }
 
-export function useMonthlyBudget(enabled: boolean) {
+export function useMonthlyBudget(transactionRevision: number) {
   const [month, selectMonth] = useState<string>();
-  const [budget, setBudget] = useState<MonthlyBudget | null>(null);
+  const [budget, setBudget] = useState<MonthlyBudgetDetails | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, retry] = useState(0);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!auth.isAuthenticated()) return;
     const controller = new AbortController();
-    void api.getMonthlyBudget(month, controller.signal)
+    void api.getMonthlyBudgetDetails(month, controller.signal)
       .then((result) => {
-        if (!controller.signal.aborted) setBudget(result);
+        if (!controller.signal.aborted) {
+          setBudget(result);
+          setLoadError(false);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadError(true);
       });
     return () => controller.abort();
-  }, [enabled, month, attempt]);
+  }, [month, attempt, transactionRevision]);
 
   const selectedMonth = month ?? budget?.month ?? "";
   const current = budget && budget.month === selectedMonth ? budget : null;
@@ -147,20 +144,20 @@ export function useMonthlyBudget(enabled: boolean) {
   }
 
   async function saveBudget(month: string, amount: number | null) {
-    setBudget(await api.setMonthlyBudget(month, amount));
+    const updated = await api.setMonthlyBudget(month, amount);
+    setBudget((current) => current?.month === updated.month ? { ...current, amount: updated.amount } : current);
+    reload();
   }
 
   return { selectedMonth, current, loadError, changeMonth, reload, saveBudget };
 }
 
-export function MonthlyBudgetCard({ expenses, credits, budget }: {
-  expenses: Expense[];
-  credits: SalaryCredit[];
+export function MonthlyBudgetCard({ budget }: {
   budget: Pick<ReturnType<typeof useMonthlyBudget>, "selectedMonth" | "current" | "loadError" | "changeMonth" | "reload">;
 }) {
   const { selectedMonth, current, loadError, changeMonth, reload } = budget;
-  const spent = current ? monthlyTotalInPaise(expenses, current.month) : 0;
-  const salary = current ? monthlyTotalInPaise(credits, current.month) : 0;
+  const spent = current?.spentPaise ?? 0;
+  const salary = current?.salaryPaise ?? 0;
   const limit = current?.amount == null ? null : Math.round(current.amount * 100);
   const remaining = limit === null ? null : limit - spent;
   const percentage = limit ? Math.min(100, Math.max(0, spent / limit * 100)) : spent > 0 ? 100 : 0;

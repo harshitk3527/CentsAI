@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/Dashboard/Header";
 import { AIInput } from "@/components/Dashboard/AIInput";
@@ -13,110 +13,134 @@ import { SpendingTrendChart } from "@/components/Dashboard/SpendingTrendChart";
 import { CategoryBreakdown } from "@/components/Dashboard/CategoryBreakdown";
 import { BudgetEntryDialog, MonthlyBudgetCard, useMonthlyBudget } from "@/components/Dashboard/MonthlyBudgetCard";
 import { AISpendingInsights } from "@/components/Dashboard/AISpendingInsights";
+import { Button } from "@/components/ui/button";
 import { api, auth } from "@/lib/api";
-import type { AllTransactionsResponse, Transaction } from "@/lib/api-contracts";
+import { transactionPageSize, type TransactionPage } from "@/lib/api-contracts";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 
-function filterTransactionsByPeriod<T extends Transaction>(expenses: T[], period: Period): T[] {
-  if (period === "all") return expenses;
-  
-  const days = period === "7d" ? 7 : period === "15d" ? 15 : 30;
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - days);
-  
-  return expenses.filter((exp) => new Date(exp.transactionDate) >= cutoff);
-}
+type PageQuery = { period: Period; page: number };
+type PageResult = { query: PageQuery; revision: number; data: TransactionPage | null };
 
-const Dashboard = () => {
+export default function Dashboard() {
   const router = useRouter();
-  const [{ allExpenses: expenses, credits }, setTransactions] = useState<Pick<AllTransactionsResponse, "allExpenses" | "credits">>({
-    allExpenses: [],
-    credits: [],
-  });
-  const [isLoading, setIsLoading] = useState(true);
-  const [period, setPeriod] = useState<Period>("30d");
-  const budget = useMonthlyBudget(!isLoading);
-
-  const fetchTransactions = useCallback(() => {
-    return api.getTransactions()
-      .then(setTransactions)
-      .catch(() => {
-        if (!auth.isAuthenticated()) {
-          router.replace("/login");
-          return;
-        }
-        toast.error("Failed to load transactions");
-      })
-      .finally(() => setIsLoading(false));
-  }, [router]);
+  const [query, setQuery] = useState<PageQuery>({ period: "7d", page: 1 });
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<PageResult>();
+  const budget = useMonthlyBudget(revision);
 
   useEffect(() => {
     if (!auth.isAuthenticated()) {
       router.replace("/login");
       return;
     }
-    void fetchTransactions();
-  }, [fetchTransactions, router]);
+    const controller = new AbortController();
+    void api.getTransactionPage(query.period, query.page, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(data.totalTransactions / transactionPageSize));
+        if (query.page > lastPage) {
+          setQuery((current) => current === query ? { ...current, page: lastPage } : current);
+          return;
+        }
+        setResult({ query, revision, data });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        if (!auth.isAuthenticated()) {
+          router.replace("/login");
+          return;
+        }
+        setResult({ query, revision, data: null });
+      });
+    return () => controller.abort();
+  }, [query, revision, router]);
 
-  const filteredExpenses = filterTransactionsByPeriod(expenses, period);
-  const filteredTransactions = [...filteredExpenses, ...filterTransactionsByPeriod(credits, period)];
+  const current = result?.query === query && result.revision === revision ? result : undefined;
+  const periodData = result?.query.period === query.period && result.revision === revision ? result.data : null;
+  const summary = periodData?.summary;
+  const totalPages = Math.ceil((periodData?.totalTransactions ?? 0) / transactionPageSize);
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
+  function changePeriod(period: Period) {
+    setQuery((current) => current.period === period ? current : { period, page: 1 });
+  }
+
+  function refreshTransactions() {
+    setRevision((value) => value + 1);
   }
 
   return (
-    <>
-      <div className="min-h-screen bg-background">
-        <Header />
-        <main className="container mx-auto px-4 py-8 space-y-6">
-          {/* Header with Period Selector */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold">Dashboard</h1>
-              <p className="text-muted-foreground">Track your expenses, salary, and monthly budget</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <PeriodSelector value={period} onChange={setPeriod} />
-              <AddTransactionDialog onSuccess={fetchTransactions} />
-              <BudgetEntryDialog budget={budget.current} onSave={budget.saveBudget} />
-            </div>
+    <div className="min-h-screen bg-background">
+      <Header />
+      <main className="container mx-auto px-4 py-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold">Dashboard</h1>
+            <p className="text-muted-foreground">Track your expenses, credits, and monthly budget</p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <PeriodSelector value={query.period} onChange={changePeriod} />
+            <AddTransactionDialog onSuccess={refreshTransactions} />
+            <BudgetEntryDialog budget={budget.current} onSave={budget.saveBudget} />
+            <AISpendingInsights />
+          </div>
+        </div>
 
-          <MonthlyBudgetCard expenses={expenses} credits={credits} budget={budget} />
-          <AISpendingInsights />
+        <MonthlyBudgetCard budget={budget} />
+        {summary && <SpendingInsights summary={summary} period={query.period} />}
+        <AIInput onSuccess={refreshTransactions} />
 
-          {/* Spending Insights */}
-          <SpendingInsights expenses={expenses} period={period} />
-
-          {/* AI Input */}
-          <AIInput onSuccess={fetchTransactions} />
-
-          {/* Charts Row */}
+        {summary && (
           <div className="grid lg:grid-cols-2 gap-6">
-            <SpendingTrendChart expenses={expenses} period={period} />
-            <CategoryBreakdown expenses={expenses} period={period} />
+            <SpendingTrendChart endDate={summary.endDate} dailySpending={summary.dailySpending} period={query.period} />
+            <CategoryBreakdown categories={summary.categories} total={summary.spending} />
           </div>
+        )}
 
-          {/* Transactions and Pie Chart */}
-          <div className="grid lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2">
-              <h2 className="text-lg font-semibold mb-4">Recent Transactions</h2>
-              <TransactionList transactions={filteredTransactions} onUpdate={fetchTransactions} />
-            </div>
-            <div>
-              <ExpenseChart expenses={filteredExpenses} />
-            </div>
-          </div>
-        </main>
-      </div>
-    </>
+        <div className="grid lg:grid-cols-3 gap-6">
+          <section aria-labelledby="recent-transactions" className="lg:col-span-2">
+            <h2 id="recent-transactions" className="text-lg font-semibold mb-4">Recent Transactions</h2>
+            {!current ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                Loading transactions…
+              </p>
+            ) : current.data === null ? (
+              <div className="flex items-center gap-2">
+                <p role="alert" className="text-sm text-destructive">Could not load transactions.</p>
+                <Button variant="outline" size="sm" onClick={() => setQuery({ ...query })}>Retry</Button>
+              </div>
+            ) : (
+              <TransactionList transactions={current.data.transactions} onUpdate={refreshTransactions} />
+            )}
+            {totalPages > 1 && (
+              <nav aria-label="Transaction pages" className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!current || query.page === 1}
+                  onClick={() => setQuery({ ...query, page: query.page - 1 })}
+                >
+                  Previous
+                </Button>
+                <span aria-live="polite" className="text-sm text-muted-foreground">
+                  Page {query.page} of {totalPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!current || query.page >= totalPages}
+                  onClick={() => setQuery({ ...query, page: query.page + 1 })}
+                >
+                  Next
+                </Button>
+              </nav>
+            )}
+          </section>
+          {summary && <ExpenseChart categories={summary.categories} />}
+        </div>
+      </main>
+    </div>
   );
-};
-
-export default Dashboard;
+}

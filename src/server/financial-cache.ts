@@ -62,16 +62,17 @@ async function getRedisClient() {
   return redis.connecting;
 }
 
-type CacheTarget = { kind: "transactions" } | { kind: "budgets"; month: string };
+type CacheTarget = { kind: "transactions"; scope?: string } | { kind: "budgets"; month: string };
 
 function cacheKey(db: Db, user: FinancialCacheUser, target: CacheTarget) {
   const revision = target.kind === "transactions" ? user.transactionsRevision : user.budgetsRevision;
   const deployment = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_URL ?? process.env.NODE_ENV;
   const key = createHash("sha256").update(JSON.stringify([
     deployment, db.databaseName, user._id.toString(), revision ?? "initial",
-    target.kind === "budgets" ? target.month : null,
+    target.kind === "budgets" ? target.month : target.scope ?? null,
   ])).digest("hex");
-  return `centsai:finance:v1:${target.kind}:${key}`;
+  const version = target.kind === "transactions" ? "v2" : "v1";
+  return `centsai:finance:${version}:${target.kind}:${key}`;
 }
 
 export async function readFinancialCache<T>(

@@ -1,6 +1,6 @@
 ﻿# CentsAI
 
-CentsAI tracks expenses, salary credits, and monthly budgets. Enter transactions manually or describe them in one message, then review them in the dashboard.
+CentsAI tracks expenses, credits, and monthly budgets. Enter transactions manually or describe them in one message, then review them in the dashboard.
 
 The Next.js App Router serves the UI and the REST API from one application. MongoDB stores users and expenses. The AI route runs a server-side LangGraph.js workflow that calls Groq through LangChain.js `ChatGroq`. The workflow extracts and validates expense amounts, categories, dates, and currencies. It converts foreign currencies to INR with ExchangeRate-API before saving entries. [Groq structured output](https://console.groq.com/docs/structured-outputs) · [LangGraph.js](https://docs.langchain.com/oss/javascript/langgraph/overview) · [ExchangeRate-API](https://www.exchangerate-api.com/docs/free)
 
@@ -31,15 +31,17 @@ Create a Google OAuth client with application type **Web application**. Add `htt
 
 Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in the server environment, then restart the app. **Continue with Google** appears on the sign-in and registration pages. Existing CentsAI users enter their CentsAI password once to link Google and keep their existing expenses.
 
-## Salary and monthly budgets
+## Credits and monthly budgets
 
-In **Manual Entry**, choose **Salary credit** and enter the amount and the date the salary was received. You can also describe salary deposits in the AI input. Salary credits appear as positive transactions and are excluded from spending charts.
+In **Manual Entry**, choose **Credit**, select **Received from parents**, **Salary**, **Sent by friend**, or **Other**, and enter the amount and date. You can also describe incoming money in the AI input and it will choose a category. Credits appear as positive transactions and are excluded from spending charts.
 
 In **Monthly budget**, choose a calendar month and save a limit in INR. Each month has its own budget. The dashboard shows salary received, expenses, and the amount remaining or overspent for that month.
 
-In **AI spending insights**, choose an expense period of one to seven calendar days and generate a summary. Groq receives aggregated expenses for that window and the current month’s budget and recorded salary totals.
+Open **AI Spending Insights** from the dashboard controls and choose an expense period of one to seven calendar days. Groq receives aggregated spending for that window and the preceding period, plus month-to-date expenses, recorded credits, and budget figures. The result highlights specific spending patterns and suggests actions based on those figures.
 
 Set the server-only `REDIS_URL` to your cloud Redis connection URL. Use the `rediss://` URL provided by your service for TLS. Transaction and budget reads are cached per account for 12 hours by default. Override that lifetime with `REDIS_CACHE_TTL_SECONDS`. Adding, editing, or deleting a transaction invalidates transaction reads for the account. Saving or clearing a budget invalidates its budget reads. When Redis is unavailable or unconfigured, the app reads MongoDB directly. AI insights read fresh data on every request.
+
+Redis stores separate spending summaries for the dashboard’s 7-day, 15-day, 30-day, and all-time views. Pages within each view share its summary and cache their rows separately. The keys include the current app calendar date and transaction revision.
 
 ## API
 
@@ -49,16 +51,18 @@ Transaction routes require `Authorization: Bearer <token>`. Registration and log
 | --- | --- | --- |
 | POST | `/api/v1/users/register` | `email`, `username`, `password` |
 | POST | `/api/v1/users/login` | `email`, `password` |
-| GET | `/api/v1/users/{userId}/transactions` | |
+| GET | `/api/v1/users/{userId}/transactions?period=7d&page=1` | |
 | POST | `/api/v1/users/{userId}/transaction` | `amount`, optional `category`, `date`, and `type` (`expense` or `credit`) |
 | POST | `/api/v1/users/ai/{userId}/transaction` | `prompt` |
 | PATCH | `/api/v1/users/{userId}/transaction/{transactionId}` | Any of `amount`, `category`, `date` |
 | DELETE | `/api/v1/users/{userId}/transaction/{transactionId}` | |
-| GET | `/api/v1/users/{userId}/budget?month=YYYY-MM` | |
+| GET | `/api/v1/users/{userId}/budget?month=YYYY-MM&includeTotals=1` | |
 | PUT | `/api/v1/users/{userId}/budget?month=YYYY-MM` | `amount` in INR, or `null` to clear that month’s budget |
 | POST | `/api/v1/users/{userId}/insights` | Optional `days` from 1 to 7 (defaults to 7) |
 
-The transaction routes return salary entries in `credits` and preserve the expense-only arrays. If `month` is omitted, the budget endpoint uses the current calendar month in `APP_TIME_ZONE`. A prompt without identifiable expenses or salary credits with positive amounts returns HTTP 400.
+The transaction routes return incoming money in `credits` and preserve the expense-only arrays. If `month` is omitted, the budget endpoint uses the current calendar month in `APP_TIME_ZONE`. A prompt without identifiable expenses or credits with positive amounts returns HTTP 400.
+
+The dashboard starts with the last seven calendar days, including today in `APP_TIME_ZONE`. A transaction request with `period` or `page` returns up to 25 newest-first expenses and salary credits in `transactions`, a total row count, and spending summaries for that period. The accepted periods are `7d`, `15d`, `30d`, and `all`. Requests without either parameter use the original response. The budget endpoint includes full-month spending and salary in paise when `includeTotals=1`.
 
 ## Build and deployment
 

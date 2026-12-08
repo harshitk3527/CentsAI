@@ -1,44 +1,25 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import type { Expense } from "@/lib/api";
+import { transactionPeriodDays, type TransactionPage } from "@/lib/api-contracts";
 import type { Period } from "./PeriodSelector";
-import { format, subDays, startOfDay, eachDayOfInterval } from "date-fns";
+import { format, subDays, parseISO, eachDayOfInterval } from "date-fns";
 
 interface SpendingTrendChartProps {
-  expenses: Expense[];
+  endDate: string;
+  dailySpending: TransactionPage["summary"]["dailySpending"];
   period: Period;
 }
 
-function getPeriodDays(period: Period): number {
-  switch (period) {
-    case "7d": return 7;
-    case "15d": return 15;
-    case "30d": return 30;
-    default: return 30;
-  }
-}
-
-export function SpendingTrendChart({ expenses, period }: SpendingTrendChartProps) {
-  const days = period === "all" ? 30 : getPeriodDays(period);
-  const today = startOfDay(new Date());
-  const startDate = subDays(today, days - 1);
-  
-  // Create array of all days in range
-  const dateRange = eachDayOfInterval({ start: startDate, end: today });
-  
-  // Group expenses by date
-  const expensesByDate = expenses.reduce<Record<string, number>>((acc, exp) => {
-    const dateKey = exp.transactionDate;
-    acc[dateKey] = (acc[dateKey] || 0) + exp.amount;
-    return acc;
-  }, {});
-  
-  // Create chart data with all days
+export function SpendingTrendChart({ endDate, dailySpending, period }: SpendingTrendChartProps) {
+  const days = transactionPeriodDays[period] ?? 30;
+  const end = parseISO(endDate);
+  const dateRange = eachDayOfInterval({ start: subDays(end, days - 1), end });
+  const expensesByDate = new Map(dailySpending.map(({ date, amount }) => [date, amount]));
   const chartData = dateRange.map((date) => {
     const dateKey = format(date, "yyyy-MM-dd");
     return {
       date: format(date, "MMM d"),
-      amount: expensesByDate[dateKey] || 0,
+      amount: expensesByDate.get(dateKey) ?? 0,
       fullDate: dateKey,
     };
   });

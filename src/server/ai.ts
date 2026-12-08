@@ -3,21 +3,24 @@ import "server-only";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { END, START, StateGraph, StateSchema } from "@langchain/langgraph";
 import { z } from "zod";
-import { dateString, transactionTypeSchema } from "@/lib/api-contracts";
+import { creditCategories, creditCategorySchema, dateString, transactionTypeSchema } from "@/lib/api-contracts";
 import { formatDate, HttpError } from "./http";
 import { createGroqModel } from "./groq";
 
-const categories = ["food", "entertainment", "bills", "shopping", "travel", "health", "education", "others", "salary"] as const;
+const categories = [
+  "food", "groceries", "entertainment", "bills", "shopping", "transportation",
+  "utilities", "health", "education", "others", ...creditCategories,
+] as const;
 const positiveAmount = z.number().finite().positive();
-const modelExpense = z.object({
+const modelTransaction = z.object({
   amount: z.number(),
   currency: z.string(),
   transactionDate: z.string(),
   category: z.enum(categories),
 });
-const modelOutput = z.object({ transactions: z.array(modelExpense) });
+const modelOutput = z.object({ transactions: z.array(modelTransaction) });
 type ModelOutput = z.infer<typeof modelOutput>;
-const validatedTransactions = z.array(modelExpense.extend({
+const validatedTransactions = z.array(modelTransaction.extend({
   amount: z.number().finite().nonnegative(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   transactionDate: dateString,
@@ -51,18 +54,21 @@ async function getInrRate(currency: string) {
 const workflow = new StateGraph(state)
   .addNode("extractTransactions", async ({ prompt }) => {
     const model = createGroqModel(4096)
-      .withStructuredOutput<ModelOutput>(modelOutput, { name: "extract_expenses", method: "jsonSchema" });
+      .withStructuredOutput<ModelOutput>(modelOutput, { name: "extract_transactions", method: "jsonSchema" });
 
     const today = formatDate(new Date());
     const result = await model.invoke([
       new SystemMessage([
-        "Extract actual expenses and salary payments the user received. Today is " + today + ".",
-        "Return at most 50 entries, one per purchase, payment, or salary deposit. Ignore planned or expected transactions.",
-        "Use category salary only for salary or wages the user has already received. Payroll the user paid out is an expense.",
+        "Extract actual expenses and money the user received. Today is " + today + ".",
+        "Return at most 50 entries, one per completed transaction. Ignore planned or expected transactions.",
+        'For money the user received, choose "Received from parents" for parental transfers, "Salary" for wages, "Sent by friend" for transfers from a friend, or "Other" for all other or unspecified sources.',
+        'Use the expense categories for outgoing payments, including payments the user sent to friends or parents. Use "others" for an uncategorized expense.',
+        'Use "groceries" for purchases described as groceries or grocery shopping, including the misspelling "grocies", and for ingredients or staples bought to use at home, such as vegetables, fruit, milk, eggs, rice, or atta.',
+        'Use "groceries" for supermarket, kirana, or grocery delivery purchases when no specific non-grocery item is stated. Use "food" for restaurant meals, takeaway, or prepared meal delivery. Use "shopping" for explicitly non-grocery goods such as clothing or electronics, even if bought at a supermarket.',
+        'Use "transportation" for fares and costs of getting from one place to another, including auto-rickshaws, taxis, buses, trains, flights, fuel, tolls, and parking.',
         "Use 0 for a missing amount. Return an empty array if none of the supported transactions occurred.",
         "Report each amount in its original currency using the ISO 4217 code. Default to INR if no currency is specified. Do not convert currencies.",
-        "Use YYYY-MM-DD dates. Resolve relative dates and expressions such as aaj (today) or kal (yesterday in past-tense text) using today's date. Default to today for expenses with no date.",
-        "Use the closest category from the response schema. Use others when no category fits.",
+        "Use YYYY-MM-DD dates. Resolve relative dates and expressions such as aaj (today) or kal (yesterday in past-tense text) using today's date. Default to today for transactions with no date.",
       ].join("\n")),
       new HumanMessage(prompt),
     ]);
@@ -83,7 +89,7 @@ const workflow = new StateGraph(state)
         amount: positiveAmount.parse(amount * (rates.get(currency) ?? 0)),
         date: transactionDate,
         category: category.charAt(0).toUpperCase() + category.slice(1),
-        type: category === "salary" ? "credit" : "expense",
+        type: creditCategorySchema.safeParse(category).success ? "credit" : "expense",
       })),
     };
   })
