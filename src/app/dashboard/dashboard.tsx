@@ -35,8 +35,8 @@ const Dashboard = () => {
     credits: [],
   });
   const [isLoading, setIsLoading] = useState(true);
-  const [period, setPeriod] = useState<Period>("30d");
-  const budget = useMonthlyBudget(!isLoading);
+  const [period, setPeriod] = useState<Period>("7d");
+  const budget = useMonthlyBudget();
 
   const fetchTransactions = useCallback(() => {
     return api.getTransactions()
@@ -62,14 +62,6 @@ const Dashboard = () => {
   const filteredExpenses = filterTransactionsByPeriod(expenses, period);
   const filteredTransactions = [...filteredExpenses, ...filterTransactionsByPeriod(credits, period)];
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <>
       <div className="min-h-screen bg-background">
@@ -88,15 +80,21 @@ const Dashboard = () => {
             </div>
           </div>
 
-          <MonthlyBudgetCard expenses={expenses} credits={credits} budget={budget} />
+          <MonthlyBudgetCard expenses={expenses} credits={credits} budget={budget} totalsLoading={isLoading} />
           <AISpendingInsights />
 
           {/* Spending Insights */}
-          <SpendingInsights expenses={expenses} period={period} />
+          {!isLoading && <SpendingInsights expenses={expenses} period={period} />}
 
           {/* AI Input */}
           <AIInput onSuccess={fetchTransactions} />
 
+          {isLoading ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              Loading transactions…
+            </p>
+          ) : <>
           {/* Charts Row */}
           <div className="grid lg:grid-cols-2 gap-6">
             <SpendingTrendChart expenses={expenses} period={period} />
@@ -113,6 +111,7 @@ const Dashboard = () => {
               <ExpenseChart expenses={filteredExpenses} />
             </div>
           </div>
+          </>}
         </main>
       </div>
     </>

@@ -1,14 +1,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Wallet, LogOut } from "lucide-react";
 import { auth } from "@/lib/api";
 import { toast } from "sonner";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+function subscribeToStorage(callback: () => void) {
+  window.addEventListener("storage", callback);
+  return () => window.removeEventListener("storage", callback);
+}
+
 export function Header() {
   const router = useRouter();
-  const username = auth.getUsername();
+  const username = useSyncExternalStore(subscribeToStorage, auth.getUsername, () => null);
 
   const handleLogout = () => {
     auth.logout();
@@ -28,9 +34,9 @@ export function Header() {
           </Link>
 
           <div className="flex items-center gap-4">
-            <span className="text-sm text-muted-foreground hidden sm:block">
+            {username && <span className="text-sm text-muted-foreground hidden sm:block">
               Welcome, <span className="text-foreground font-medium">{username}</span>
-            </span>
+            </span>}
             <ThemeToggle />
             <Button variant="ghost" size="sm" onClick={handleLogout}>
               <LogOut className="w-4 h-4 mr-2" />

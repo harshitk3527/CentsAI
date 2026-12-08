@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Pencil, Plus } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, auth } from "@/lib/api";
 import { monthString, type Expense, type MonthlyBudget, type SalaryCredit } from "@/lib/api-contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -111,14 +111,14 @@ export function BudgetEntryDialog({ budget, onSave }: {
   );
 }
 
-export function useMonthlyBudget(enabled: boolean) {
+export function useMonthlyBudget() {
   const [month, selectMonth] = useState<string>();
   const [budget, setBudget] = useState<MonthlyBudget | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, retry] = useState(0);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!auth.isAuthenticated()) return;
     const controller = new AbortController();
     void api.getMonthlyBudget(month, controller.signal)
       .then((result) => {
@@ -128,7 +128,7 @@ export function useMonthlyBudget(enabled: boolean) {
         if (!controller.signal.aborted) setLoadError(true);
       });
     return () => controller.abort();
-  }, [enabled, month, attempt]);
+  }, [month, attempt]);
 
   const selectedMonth = month ?? budget?.month ?? "";
   const current = budget && budget.month === selectedMonth ? budget : null;
@@ -153,10 +153,11 @@ export function useMonthlyBudget(enabled: boolean) {
   return { selectedMonth, current, loadError, changeMonth, reload, saveBudget };
 }
 
-export function MonthlyBudgetCard({ expenses, credits, budget }: {
+export function MonthlyBudgetCard({ expenses, credits, budget, totalsLoading }: {
   expenses: Expense[];
   credits: SalaryCredit[];
   budget: Pick<ReturnType<typeof useMonthlyBudget>, "selectedMonth" | "current" | "loadError" | "changeMonth" | "reload">;
+  totalsLoading: boolean;
 }) {
   const { selectedMonth, current, loadError, changeMonth, reload } = budget;
   const spent = current ? monthlyTotalInPaise(expenses, current.month) : 0;
@@ -185,7 +186,7 @@ export function MonthlyBudgetCard({ expenses, credits, budget }: {
             <p role="alert" className="text-sm text-destructive">Could not load this month’s budget.</p>
             <Button variant="outline" size="sm" onClick={reload}>Retry</Button>
           </div>
-        ) : !current ? (
+        ) : !current || totalsLoading ? (
           <p className="text-sm text-muted-foreground" role="status">Loading monthly budget…</p>
         ) : (
           <>
