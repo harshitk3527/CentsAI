@@ -2,7 +2,6 @@ import "server-only";
 
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { END, START, StateGraph, StateSchema } from "@langchain/langgraph";
-import type { Filter } from "mongodb";
 import { z } from "zod";
 import {
   insightDaysSchema,
@@ -14,7 +13,7 @@ import {
 import { categoryList } from "@/lib/categories";
 import { authorize } from "./auth";
 import { readBudgetAmount } from "./budgets";
-import { formatStoredTransactionDate, getDb, type ExpenseRecord } from "./db";
+import { formatStoredTransactionDate, getDb, shiftDate, storedDateRange, type ExpenseRecord } from "./db";
 import { createGroqModel } from "./groq";
 import { apiRoute, formatDate, HttpError, readBody } from "./http";
 
@@ -33,22 +32,6 @@ const state = new StateSchema({
 const expenseCategories = new Map(
   [...categoryList, "Bills", "Travel", "Transport"].map((category) => [category.toLowerCase(), category]),
 );
-
-function shiftDate(day: string, offset: number) {
-  const date = new Date(`${day}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + offset);
-  return date.toISOString().slice(0, 10);
-}
-
-function storedDateRange(start: string, end: string): Filter<ExpenseRecord> {
-  // BSON dates need a UTC buffer for legacy time zones. The exact calendar dates are checked after reading.
-  return {
-    $or: [
-      { date: { $gte: start, $lte: end } },
-      { date: { $gte: new Date(shiftDate(start, -1)), $lt: new Date(shiftDate(end, 2)) } },
-    ],
-  };
-}
 
 const workflow = new StateGraph(state)
   .addNode("collectEvidence", async ({ userId, days }) => {

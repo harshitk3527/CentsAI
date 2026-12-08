@@ -45,10 +45,38 @@ export const allTransactionsResponseSchema = z.object({
   credits: z.array(salaryCreditSchema).default([]),
 });
 
+export const transactionPeriodSchema = z.enum(["7d", "15d", "30d", "all"]);
+export type TransactionPeriod = z.infer<typeof transactionPeriodSchema>;
+export const transactionPeriodDays = { "7d": 7, "15d": 15, "30d": 30, all: null } as const;
+export const transactionPageSize = 25;
+
+export const transactionPageSchema = z.object({
+  transactions: z.array(z.union([salaryCreditSchema, expenseSchema])),
+  totalTransactions: z.number().int().nonnegative(),
+  summary: z.object({
+    endDate: dateString,
+    daysInPeriod: z.number().int().positive(),
+    spending: z.number(),
+    previousSpending: z.number(),
+    expenseCount: z.number().int().nonnegative(),
+    categories: z.array(z.object({ category: z.string(), amount: z.number() })),
+    dailySpending: z.array(z.object({ date: dateString, amount: z.number() })),
+  }),
+});
+
+export type TransactionPage = z.infer<typeof transactionPageSchema>;
+
 export const monthlyBudgetResponseSchema = z.object({
   month: monthString,
   amount: budgetAmountSchema.nullable(),
 });
+
+export const monthlyBudgetTotalsSchema = z.object({
+  spentPaise: z.number().int(),
+  salaryPaise: z.number().int(),
+});
+export const monthlyBudgetDetailsSchema = monthlyBudgetResponseSchema.extend(monthlyBudgetTotalsSchema.shape);
+export type MonthlyBudgetDetails = z.infer<typeof monthlyBudgetDetailsSchema>;
 
 export const insightDaysSchema = z.number().int().min(1).max(7);
 export const insightNarrativeSchema = z.object({

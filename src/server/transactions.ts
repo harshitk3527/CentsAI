@@ -1,20 +1,27 @@
 import "server-only";
 
-import { ObjectId } from "mongodb";
+import { ObjectId, type Collection, type Filter } from "mongodb";
 import { z } from "zod";
 import {
   allTransactionsResponseSchema,
   dateString,
+  transactionPageSchema,
+  transactionPageSize,
+  transactionPeriodDays,
+  transactionPeriodSchema,
   transactionTypeSchema,
   type AllTransactionsResponse,
   type ApiMessageResponse,
   type Expense,
   type SalaryCredit,
+  type Transaction,
+  type TransactionPage,
+  type TransactionPeriod,
   type TransactionResponse,
 } from "@/lib/api-contracts";
 import { authorize } from "./auth";
 import { extractTransactions } from "./ai";
-import { formatStoredTransactionDate, mongoIds, type ExpenseRecord } from "./db";
+import { formatStoredTransactionDate, mongoIds, shiftDate, storedDateRange, storedTransactionDay, type ExpenseRecord } from "./db";
 import { invalidateFinancialCache, readFinancialCache } from "./financial-cache";
 import { apiRoute, formatDate, HttpError, readBody } from "./http";
 
@@ -28,6 +35,10 @@ const transactionPatch = transactionFields.partial().extend({
   amount: transactionFields.shape.amount.nullish(),
 });
 const promptSchema = z.object({ prompt: z.string().trim().min(1).max(4_000) });
+const pageQuery = z.object({
+  period: transactionPeriodSchema.default("7d"),
+  page: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().max(1_000_000)).default(1),
+});
 
 type UserContext = { params: Promise<{ userId: string }> };
 type TransactionContext = { params: Promise<{ userId: string; transactionId: string }> };
@@ -42,13 +53,18 @@ function toExpense({ _id, amount, category, date }: ExpenseRecord): Expense {
   };
 }
 
+function toTransaction(record: ExpenseRecord): Transaction {
+  const entry = toExpense(record);
+  return record.type === "credit" ? { ...entry, type: "credit", category: "Salary" } : entry;
+}
+
 function splitTransactions(records: ExpenseRecord[]) {
   const expenses: Expense[] = [];
   const credits: SalaryCredit[] = [];
   for (const record of records) {
-    const entry = toExpense(record);
-    if (record.type === "credit") {
-      credits.push({ ...entry, type: "credit", category: "Salary" });
+    const entry = toTransaction(record);
+    if ("type" in entry) {
+      credits.push(entry);
     } else {
       expenses.push(entry);
     }
@@ -56,9 +72,92 @@ function splitTransactions(records: ExpenseRecord[]) {
   return { expenses, credits };
 }
 
+interface TransactionFacets {
+  rows: ExpenseRecord[];
+  count: { total: number }[];
+  categories: { _id: string; amount: number; count: number; firstDay: string }[];
+  daily: { _id: string; amount: number }[];
+  previous: { amount: number }[];
+}
+
+async function readTransactionPage(
+  expenses: Collection<ExpenseRecord>, userId: string, period: TransactionPeriod, page: number, endDate: string,
+): Promise<TransactionPage> {
+  const days = transactionPeriodDays[period];
+  const start = days === null ? null : shiftDate(endDate, 1 - days);
+  const previousStart = days === null ? null : shiftDate(endDate, 1 - days * 2);
+  const range: Filter<ExpenseRecord> = previousStart === null ? { userId } : {
+    userId, ...storedDateRange(previousStart, endDate),
+  };
+  const inPeriod = start === null ? {} : { day: { $gte: start, $lte: endDate } };
+  const expenseOnly = { type: { $ne: "credit" } };
+  const result = await expenses.aggregate<TransactionFacets>([
+    { $match: range },
+    { $set: { day: storedTransactionDay() } },
+    {
+      $facet: {
+        rows: [
+          { $match: inPeriod },
+          { $sort: { day: -1, _id: -1 } },
+          { $skip: (page - 1) * transactionPageSize },
+          { $limit: transactionPageSize },
+        ],
+        count: [{ $match: inPeriod }, { $count: "total" }],
+        categories: [
+          { $match: { ...inPeriod, ...expenseOnly } },
+          {
+            $group: {
+              _id: { $ifNull: ["$category", "Other"] },
+              amount: { $sum: "$amount" },
+              count: { $sum: 1 },
+              firstDay: { $min: "$day" },
+            },
+          },
+          { $sort: { amount: -1, _id: 1 } },
+        ],
+        daily: [
+          { $match: { ...expenseOnly, day: { $gte: shiftDate(endDate, 1 - (days ?? 30)), $lte: endDate } } },
+          { $group: { _id: "$day", amount: { $sum: "$amount" } } },
+        ],
+        previous: [
+          { $match: { ...expenseOnly, day: { $gte: previousStart, $lt: start } } },
+          { $group: { _id: null, amount: { $sum: "$amount" } } },
+        ],
+      },
+    },
+  ]).next();
+  const categories = result?.categories ?? [];
+  const firstDay = categories.reduce((first, category) => category.firstDay < first ? category.firstDay : first, endDate);
+  const daysSinceFirst = (Date.parse(endDate) - Date.parse(firstDay)) / 86_400_000;
+  return {
+    transactions: (result?.rows ?? []).map(toTransaction),
+    totalTransactions: result?.count[0]?.total ?? 0,
+    summary: {
+      endDate,
+      daysInPeriod: days ?? daysSinceFirst + 1,
+      spending: categories.reduce((total, category) => total + category.amount, 0),
+      previousSpending: result?.previous[0]?.amount ?? 0,
+      expenseCount: categories.reduce((total, category) => total + category.count, 0),
+      categories: categories.map(({ _id, amount }) => ({ category: _id, amount })),
+      dailySpending: (result?.daily ?? []).map(({ _id, amount }) => ({ date: _id, amount })),
+    },
+  };
+}
+
 export const listTransactions = apiRoute(async (request: Request, context: UserContext) => {
   const { userId } = await context.params;
   const { db, user } = await authorize(request, userId);
+  const query = new URL(request.url).searchParams;
+  if (query.has("period") || query.has("page")) {
+    const { period, page } = pageQuery.parse(Object.fromEntries(query));
+    const endDate = formatDate(new Date());
+    const target = { kind: "transactions", scope: `page:${period}:${page}:${endDate}` } as const;
+    const result = await readFinancialCache(db, user, target, transactionPageSchema, () => (
+      readTransactionPage(db.collection<ExpenseRecord>("expenses"), userId, period, page, endDate)
+    ));
+    return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const result = await readFinancialCache(db, user, transactionCache, allTransactionsResponseSchema, async () => {
     const records = await db.collection<ExpenseRecord>("expenses").find({ userId }).toArray();
     const { expenses: allExpenses, credits } = splitTransactions(records);
