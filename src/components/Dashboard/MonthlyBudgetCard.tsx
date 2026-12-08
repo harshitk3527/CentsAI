@@ -157,7 +157,7 @@ export function MonthlyBudgetCard({ budget }: {
 }) {
   const { selectedMonth, current, loadError, changeMonth, reload } = budget;
   const spent = current?.spentPaise ?? 0;
-  const salary = current?.salaryPaise ?? 0;
+  const received = current?.receivedPaise ?? 0;
   const limit = current?.amount == null ? null : Math.round(current.amount * 100);
   const remaining = limit === null ? null : limit - spent;
   const percentage = limit ? Math.min(100, Math.max(0, spent / limit * 100)) : spent > 0 ? 100 : 0;
@@ -188,8 +188,8 @@ export function MonthlyBudgetCard({ budget }: {
           <>
             <dl className="grid gap-3 sm:grid-cols-3">
               <div>
-                <dt className="text-sm text-muted-foreground">Salary received</dt>
-                <dd className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">{currency.format(salary / 100)}</dd>
+                <dt className="text-sm text-muted-foreground">Money received</dt>
+                <dd className="text-lg font-semibold text-emerald-600 dark:text-emerald-400">{currency.format(received / 100)}</dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Spent</dt>

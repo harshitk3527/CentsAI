@@ -35,7 +35,7 @@ Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` in the
 
 In **Manual Entry**, choose **Credit**, select **Received from parents**, **Salary**, **Sent by friend**, or **Other**, and enter the amount and date. You can also describe incoming money in the AI input and it will choose a category. Credits appear as positive transactions and are excluded from spending charts.
 
-In **Monthly budget**, choose a calendar month and save a limit in INR. Each month has its own budget. The dashboard shows salary received, expenses, and the amount remaining or overspent for that month.
+In **Monthly budget**, choose a calendar month and save a limit in INR. Each month has its own budget. The dashboard shows money received across all credit categories, expenses, and the amount remaining or overspent for that month.
 
 Open **AI Spending Insights** from the dashboard controls and choose an expense period of one to seven calendar days. Groq receives aggregated spending for that window and the preceding period, plus month-to-date expenses, recorded credits, and budget figures. The result highlights specific spending patterns and suggests actions based on those figures.
 
@@ -62,7 +62,7 @@ Transaction routes require `Authorization: Bearer <token>`. Registration and log
 
 The transaction routes return incoming money in `credits` and preserve the expense-only arrays. If `month` is omitted, the budget endpoint uses the current calendar month in `APP_TIME_ZONE`. A prompt without identifiable expenses or credits with positive amounts returns HTTP 400.
 
-The dashboard starts with the last seven calendar days, including today in `APP_TIME_ZONE`. A transaction request with `period` or `page` returns up to 25 newest-first expenses and salary credits in `transactions`, a total row count, and spending summaries for that period. The accepted periods are `7d`, `15d`, `30d`, and `all`. Requests without either parameter use the original response. The budget endpoint includes full-month spending and salary in paise when `includeTotals=1`.
+The dashboard starts with the last seven calendar days, including today in `APP_TIME_ZONE`. A transaction request with `period` or `page` returns up to 25 newest-first expenses and credits in `transactions`, a total row count, and spending summaries for that period. The accepted periods are `7d`, `15d`, `30d`, and `all`. Requests without either parameter use the original response. The budget endpoint includes full-month spending, total credits received, and salary in paise when `includeTotals=1`.
 
 ## Build and deployment
 

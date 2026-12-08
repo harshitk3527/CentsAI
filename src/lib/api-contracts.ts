@@ -79,6 +79,7 @@ export const monthlyBudgetResponseSchema = z.object({
 export const monthlyBudgetTotalsSchema = z.object({
   spentPaise: z.number().int(),
   salaryPaise: z.number().int(),
+  receivedPaise: z.number().int(),
 });
 export const monthlyBudgetDetailsSchema = monthlyBudgetResponseSchema.extend(monthlyBudgetTotalsSchema.shape);
 export type MonthlyBudgetDetails = z.infer<typeof monthlyBudgetDetailsSchema>;

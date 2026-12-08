@@ -36,7 +36,7 @@ async function readMonthlyTotals(db: Db, userId: string, month: string) {
   const paise = { $floor: { $add: [{ $multiply: ["$amount", 100] }, 0.5] } };
   const isCredit = { $eq: ["$type", "credit"] };
   const isSalary = { $and: [isCredit, { $not: [{ $in: ["$category", nonSalaryCreditCategories] }] }] };
-  const totals = await db.collection<ExpenseRecord>("expenses").aggregate<Pick<MonthlyBudgetDetails, "spentPaise" | "salaryPaise">>([
+  const totals = await db.collection<ExpenseRecord>("expenses").aggregate<z.infer<typeof monthlyBudgetTotalsSchema>>([
     { $match: { userId, ...storedDateRange(start, end) } },
     { $set: { day: storedTransactionDay() } },
     { $match: { day: { $gte: start, $lte: end } } },
@@ -45,11 +45,12 @@ async function readMonthlyTotals(db: Db, userId: string, month: string) {
         _id: null,
         spentPaise: { $sum: { $cond: [isCredit, 0, paise] } },
         salaryPaise: { $sum: { $cond: [isSalary, paise, 0] } },
+        receivedPaise: { $sum: { $cond: [isCredit, paise, 0] } },
       },
     },
-    { $project: { _id: 0, spentPaise: 1, salaryPaise: 1 } },
+    { $project: { _id: 0, spentPaise: 1, salaryPaise: 1, receivedPaise: 1 } },
   ]).next();
-  return totals ?? { spentPaise: 0, salaryPaise: 0 };
+  return totals ?? { spentPaise: 0, salaryPaise: 0, receivedPaise: 0 };
 }
 
 async function getBudgetContext(request: Request, context: UserContext) {
