@@ -7,7 +7,7 @@ import {
   type MonthlyBudget, type MonthlyBudgetDetails,
 } from "@/lib/api-contracts";
 import { authorize } from "./auth";
-import { storedDateRange, storedTransactionDay, type ExpenseRecord } from "./db";
+import { nonSalaryCreditCategories, storedDateRange, storedTransactionDay, type ExpenseRecord } from "./db";
 import { invalidateFinancialCache, readFinancialCache } from "./financial-cache";
 import { apiRoute, formatDate, readBody } from "./http";
 
@@ -34,6 +34,8 @@ async function readMonthlyTotals(db: Db, userId: string, month: string) {
   const end = lastDay.toISOString().slice(0, 10);
   // Match the budget card's previous rounding per transaction.
   const paise = { $floor: { $add: [{ $multiply: ["$amount", 100] }, 0.5] } };
+  const isCredit = { $eq: ["$type", "credit"] };
+  const isSalary = { $and: [isCredit, { $not: [{ $in: ["$category", nonSalaryCreditCategories] }] }] };
   const totals = await db.collection<ExpenseRecord>("expenses").aggregate<Pick<MonthlyBudgetDetails, "spentPaise" | "salaryPaise">>([
     { $match: { userId, ...storedDateRange(start, end) } },
     { $set: { day: storedTransactionDay() } },
@@ -41,8 +43,8 @@ async function readMonthlyTotals(db: Db, userId: string, month: string) {
     {
       $group: {
         _id: null,
-        spentPaise: { $sum: { $cond: [{ $eq: ["$type", "credit"] }, 0, paise] } },
-        salaryPaise: { $sum: { $cond: [{ $eq: ["$type", "credit"] }, paise, 0] } },
+        spentPaise: { $sum: { $cond: [isCredit, 0, paise] } },
+        salaryPaise: { $sum: { $cond: [isSalary, paise, 0] } },
       },
     },
     { $project: { _id: 0, spentPaise: 1, salaryPaise: 1 } },
@@ -68,7 +70,7 @@ export const getMonthlyBudget = apiRoute(async (request: Request, context: UserC
   }
   const [limit, totals] = await Promise.all([
     budget,
-    readFinancialCache(db, user, { kind: "transactions", scope: `month:${month}` }, monthlyBudgetTotalsSchema, () => (
+    readFinancialCache(db, user, { kind: "transactions", scope: `monthly-totals:${month}` }, monthlyBudgetTotalsSchema, () => (
       readMonthlyTotals(db, userId, month)
     )),
   ]);

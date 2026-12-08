@@ -39,7 +39,7 @@ export function AIInput({ onSuccess }: AIInputProps) {
             <Sparkles className="w-5 h-5 text-primary" />
           </div>
           <Input
-            placeholder='Try: "I received my ₹50,000 salary and spent ₹450 on groceries"'
+            placeholder='Try: "My friend sent me ₹500 and I spent ₹450 on groceries"'
             aria-label="Describe your transactions"
             value={prompt}
             maxLength={4000}

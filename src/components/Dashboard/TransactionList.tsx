@@ -34,7 +34,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { getCategoryConfig, categoryList } from "@/lib/categories";
-import type { Transaction } from "@/lib/api-contracts";
+import { creditCategories, type Transaction } from "@/lib/api-contracts";
 import { api } from "@/lib/api";
 import { format, parseISO, isToday, isYesterday } from "date-fns";
 import { MoreVertical, Edit2, Trash2, Loader2 } from "lucide-react";
@@ -53,6 +53,7 @@ export function TransactionList({ transactions, onUpdate }: TransactionListProps
   const [editDate, setEditDate] = useState("");
   const [isEditLoading, setIsEditLoading] = useState(false);
   const [isDeleteLoading, setIsDeleteLoading] = useState(false);
+  const editCategories: readonly string[] = editingExpense && "type" in editingExpense ? creditCategories : categoryList;
 
   const groupedExpenses = transactions.reduce<Record<string, Transaction[]>>((acc, expense) => {
     (acc[expense.transactionDate] ??= []).push(expense);
@@ -133,9 +134,9 @@ export function TransactionList({ transactions, onUpdate }: TransactionListProps
               </div>
               <div className="divide-y divide-border">
                 {dayExpenses.map((expense) => {
-                  const category = getCategoryConfig(expense.category);
-                  const Icon = category.icon;
                   const isCredit = "type" in expense;
+                  const category = getCategoryConfig(isCredit ? "Salary" : expense.category);
+                  const Icon = category.icon;
                   
                   return (
                     <div
@@ -222,7 +223,7 @@ export function TransactionList({ transactions, onUpdate }: TransactionListProps
                 required
               />
             </div>
-            {editingExpense && !("type" in editingExpense) && (
+            {editingExpense && (
               <div className="space-y-2">
                 <Label htmlFor="edit-category">Category</Label>
                 <Select value={editCategory} onValueChange={setEditCategory} required>
@@ -230,10 +231,10 @@ export function TransactionList({ transactions, onUpdate }: TransactionListProps
                     <SelectValue placeholder="Select category" />
                   </SelectTrigger>
                   <SelectContent>
-                    {editCategory && !categoryList.includes(editCategory) && (
+                    {editCategory && !editCategories.includes(editCategory) && (
                       <SelectItem value={editCategory}>{editCategory}</SelectItem>
                     )}
-                    {categoryList.map((cat) => (
+                    {editCategories.map((cat) => (
                       <SelectItem key={cat} value={cat}>{cat}</SelectItem>
                     ))}
                   </SelectContent>

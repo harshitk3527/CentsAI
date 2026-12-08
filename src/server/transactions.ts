@@ -4,6 +4,7 @@ import { ObjectId, type Collection, type Filter } from "mongodb";
 import { z } from "zod";
 import {
   allTransactionsResponseSchema,
+  creditCategorySchema,
   dateString,
   transactionPageSize,
   transactionPeriodDays,
@@ -13,8 +14,8 @@ import {
   transactionTypeSchema,
   type AllTransactionsResponse,
   type ApiMessageResponse,
+  type Credit,
   type Expense,
-  type SalaryCredit,
   type Transaction,
   type TransactionPeriod,
   type TransactionResponse,
@@ -55,12 +56,14 @@ function toExpense({ _id, amount, category, date }: ExpenseRecord): Expense {
 
 function toTransaction(record: ExpenseRecord): Transaction {
   const entry = toExpense(record);
-  return record.type === "credit" ? { ...entry, type: "credit", category: "Salary" } : entry;
+  if (record.type !== "credit") return entry;
+  const category = creditCategorySchema.safeParse(record.category);
+  return { ...entry, type: "credit", category: category.success ? category.data : "Salary" };
 }
 
 function splitTransactions(records: ExpenseRecord[]) {
   const expenses: Expense[] = [];
-  const credits: SalaryCredit[] = [];
+  const credits: Credit[] = [];
   for (const record of records) {
     const entry = toTransaction(record);
     if ("type" in entry) {
@@ -193,7 +196,7 @@ export const addTransaction = apiRoute(async (request: Request, context: UserCon
     userId,
     type,
     amount,
-    category: type === "credit" ? "Salary" : category,
+    category: type === "credit" ? creditCategorySchema.parse(category ?? "Salary") : category,
     date: date ?? formatDate(new Date()),
   };
   await db.collection<ExpenseRecord>("expenses").insertOne(entry);
@@ -206,7 +209,7 @@ export const addAiTransactions = apiRoute(async (request: Request, context: User
   const { db, user } = await authorize(request, userId);
   const { prompt } = await readBody(request, promptSchema);
   const extracted = await extractTransactions(prompt);
-  if (!extracted.length) throw new HttpError(400, "No transactions with a positive amount were found");
+  if (!extracted.length) throw new HttpError(400, "No expenses or credits with a positive amount were found");
 
   const entries = extracted.map((entry) => ({ _id: new ObjectId(), userId, ...entry }));
   try {
@@ -232,7 +235,7 @@ export const updateTransaction = apiRoute(async (request: Request, context: Tran
   const { amount, category, date } = await readBody(request, transactionPatch);
   const update: Partial<Pick<ExpenseRecord, "amount" | "category" | "date">> = {
     ...(amount != null ? { amount } : {}),
-    ...(category != null && type !== "credit" ? { category } : {}),
+    ...(category != null ? { category: type === "credit" ? creditCategorySchema.parse(category) : category } : {}),
     ...(date != null ? { date } : {}),
   };
   if (Object.keys(update).length) {

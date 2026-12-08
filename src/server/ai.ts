@@ -3,11 +3,13 @@ import "server-only";
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { END, START, StateGraph, StateSchema } from "@langchain/langgraph";
 import { z } from "zod";
-import { dateString, transactionTypeSchema } from "@/lib/api-contracts";
+import { creditCategories, creditCategorySchema, dateString, transactionTypeSchema } from "@/lib/api-contracts";
 import { formatDate, HttpError } from "./http";
 import { createGroqModel } from "./groq";
 
-const categories = ["food", "entertainment", "bills", "shopping", "travel", "health", "education", "others", "salary"] as const;
+const categories = [
+  "food", "entertainment", "bills", "shopping", "travel", "health", "education", "others", ...creditCategories,
+] as const;
 const positiveAmount = z.number().finite().positive();
 const modelExpense = z.object({
   amount: z.number(),
@@ -51,18 +53,18 @@ async function getInrRate(currency: string) {
 const workflow = new StateGraph(state)
   .addNode("extractTransactions", async ({ prompt }) => {
     const model = createGroqModel(4096)
-      .withStructuredOutput<ModelOutput>(modelOutput, { name: "extract_expenses", method: "jsonSchema" });
+      .withStructuredOutput<ModelOutput>(modelOutput, { name: "extract_transactions", method: "jsonSchema" });
 
     const today = formatDate(new Date());
     const result = await model.invoke([
       new SystemMessage([
-        "Extract actual expenses and salary payments the user received. Today is " + today + ".",
-        "Return at most 50 entries, one per purchase, payment, or salary deposit. Ignore planned or expected transactions.",
-        "Use category salary only for salary or wages the user has already received. Payroll the user paid out is an expense.",
+        "Extract actual expenses and money the user received. Today is " + today + ".",
+        "Return at most 50 entries, one per completed transaction. Ignore planned or expected transactions.",
+        'For money the user received, choose "Received from parents" for parental transfers, "Salary" for wages, "Sent by friend" for transfers from a friend, or "Other" for all other or unspecified sources.',
+        'Use the expense categories for outgoing payments, including payments the user sent to friends or parents. Use "others" for an uncategorized expense.',
         "Use 0 for a missing amount. Return an empty array if none of the supported transactions occurred.",
         "Report each amount in its original currency using the ISO 4217 code. Default to INR if no currency is specified. Do not convert currencies.",
-        "Use YYYY-MM-DD dates. Resolve relative dates and expressions such as aaj (today) or kal (yesterday in past-tense text) using today's date. Default to today for expenses with no date.",
-        "Use the closest category from the response schema. Use others when no category fits.",
+        "Use YYYY-MM-DD dates. Resolve relative dates and expressions such as aaj (today) or kal (yesterday in past-tense text) using today's date. Default to today for transactions with no date.",
       ].join("\n")),
       new HumanMessage(prompt),
     ]);
@@ -83,7 +85,7 @@ const workflow = new StateGraph(state)
         amount: positiveAmount.parse(amount * (rates.get(currency) ?? 0)),
         date: transactionDate,
         category: category.charAt(0).toUpperCase() + category.slice(1),
-        type: category === "salary" ? "credit" : "expense",
+        type: creditCategorySchema.safeParse(category).success ? "credit" : "expense",
       })),
     };
   })

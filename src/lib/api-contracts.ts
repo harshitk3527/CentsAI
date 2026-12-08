@@ -3,6 +3,8 @@ import { z } from "zod";
 export const dateString = z.iso.date();
 export const monthString = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use a valid month in YYYY-MM format");
 export const transactionTypeSchema = z.enum(["expense", "credit"]);
+export const creditCategories = ["Received from parents", "Salary", "Sent by friend", "Other"] as const;
+export const creditCategorySchema = z.enum(creditCategories);
 export const budgetAmountSchema = z.number().nonnegative().refine(
   (amount) => Number.isSafeInteger(Math.round(amount * 100)) && Number(amount.toFixed(2)) === amount,
   "Enter a budget amount with at most two decimal places",
@@ -28,21 +30,21 @@ const expenseSchema = z.object({
   category: z.string(),
 });
 
-const salaryCreditSchema = expenseSchema.extend({
-  category: z.literal("Salary"),
+const creditSchema = expenseSchema.extend({
+  category: creditCategorySchema,
   type: z.literal("credit"),
 });
 
 export const transactionResponseSchema = z.object({
   userId: z.string(),
   expenses: z.array(expenseSchema),
-  credits: z.array(salaryCreditSchema).default([]),
+  credits: z.array(creditSchema).default([]),
 });
 
 export const allTransactionsResponseSchema = z.object({
   userId: z.string(),
   allExpenses: z.array(expenseSchema),
-  credits: z.array(salaryCreditSchema).default([]),
+  credits: z.array(creditSchema).default([]),
 });
 
 export const transactionPeriodSchema = z.enum(["7d", "15d", "30d", "all"]);
@@ -50,7 +52,7 @@ export type TransactionPeriod = z.infer<typeof transactionPeriodSchema>;
 export const transactionPeriodDays = { "7d": 7, "15d": 15, "30d": 30, all: null } as const;
 export const transactionPageSize = 25;
 
-export const transactionRowsSchema = z.array(z.union([salaryCreditSchema, expenseSchema]));
+export const transactionRowsSchema = z.array(z.union([creditSchema, expenseSchema]));
 export const transactionPeriodSummarySchema = z.object({
   totalTransactions: z.number().int().nonnegative(),
   summary: z.object({
@@ -112,8 +114,8 @@ export const apiErrorSchema = apiMessageSchema.extend({
 
 export type AuthResponse = z.infer<typeof authResponseSchema>;
 export type Expense = z.infer<typeof expenseSchema>;
-export type SalaryCredit = z.infer<typeof salaryCreditSchema>;
-export type Transaction = Expense | SalaryCredit;
+export type Credit = z.infer<typeof creditSchema>;
+export type Transaction = Expense | Credit;
 export type TransactionType = z.infer<typeof transactionTypeSchema>;
 export type MonthlyBudget = z.infer<typeof monthlyBudgetResponseSchema>;
 export type SpendingInsightResponse = z.infer<typeof spendingInsightResponseSchema>;

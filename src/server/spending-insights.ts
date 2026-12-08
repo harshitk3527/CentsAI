@@ -13,7 +13,7 @@ import {
 import { categoryList } from "@/lib/categories";
 import { authorize } from "./auth";
 import { readBudgetAmount } from "./budgets";
-import { formatStoredTransactionDate, getDb, shiftDate, storedDateRange, type ExpenseRecord } from "./db";
+import { formatStoredTransactionDate, getDb, nonSalaryCreditCategories, shiftDate, storedDateRange, type ExpenseRecord } from "./db";
 import { createGroqModel } from "./groq";
 import { apiRoute, formatDate, HttpError, readBody } from "./http";
 
@@ -50,7 +50,7 @@ const workflow = new StateGraph(state)
         { projection: { _id: 0, amount: 1, date: 1, category: 1 } },
       ).toArray(),
       records.find<SalaryFields>(
-        { userId, type: "credit", ...storedDateRange(monthStart, endDate) },
+        { userId, type: "credit", category: { $nin: nonSalaryCreditCategories }, ...storedDateRange(monthStart, endDate) },
         { projection: { _id: 0, amount: 1, date: 1 } },
       ).toArray(),
     ]);

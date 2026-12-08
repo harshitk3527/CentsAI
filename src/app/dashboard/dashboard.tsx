@@ -75,7 +75,7 @@ export default function Dashboard() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold">Dashboard</h1>
-            <p className="text-muted-foreground">Track your expenses, salary, and monthly budget</p>
+            <p className="text-muted-foreground">Track your expenses, credits, and monthly budget</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <PeriodSelector value={query.period} onChange={changePeriod} />

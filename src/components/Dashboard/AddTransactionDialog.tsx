@@ -20,7 +20,7 @@ import {
 import { Plus, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { api } from "@/lib/api";
-import type { TransactionType } from "@/lib/api-contracts";
+import { creditCategories, type TransactionType } from "@/lib/api-contracts";
 import { categoryList } from "@/lib/categories";
 import { toast } from "sonner";
 
@@ -35,18 +35,19 @@ export function AddTransactionDialog({ onSuccess }: AddTransactionDialogProps) {
   const [date, setDate] = useState(() => format(new Date(), "yyyy-MM-dd"));
   const [type, setType] = useState<TransactionType>("expense");
   const [isLoading, setIsLoading] = useState(false);
+  const categories = type === "credit" ? creditCategories : categoryList;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || (type === "expense" && !category) || !date) {
+    if (!amount || !category || !date) {
       toast.error("Please fill all fields");
       return;
     }
 
     setIsLoading(true);
     try {
-      await api.addTransaction(Number(amount), type === "expense" ? category : undefined, date, type);
-      toast.success(type === "credit" ? "Salary credited" : "Transaction added!");
+      await api.addTransaction(Number(amount), category, date, type);
+      toast.success(type === "credit" ? "Credit added" : "Transaction added!");
       setOpen(false);
       setAmount("");
       setCategory("");
@@ -71,18 +72,21 @@ export function AddTransactionDialog({ onSuccess }: AddTransactionDialogProps) {
       <DialogContent className="glass border-border/50">
         <DialogHeader>
           <DialogTitle>Add Transaction</DialogTitle>
-          <DialogDescription>Record an expense or a salary payment you received.</DialogDescription>
+          <DialogDescription>Record money you spent or received.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="transaction-type">Transaction type</Label>
-            <Select value={type} onValueChange={(value) => setType(value === "credit" ? "credit" : "expense")}>
+            <Select value={type} onValueChange={(value) => {
+              setType(value === "credit" ? "credit" : "expense");
+              setCategory("");
+            }}>
               <SelectTrigger id="transaction-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="expense">Expense</SelectItem>
-                <SelectItem value="credit">Salary credit</SelectItem>
+                <SelectItem value="credit">Credit</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -99,21 +103,19 @@ export function AddTransactionDialog({ onSuccess }: AddTransactionDialogProps) {
               required
             />
           </div>
-          {type === "expense" && (
-            <div className="space-y-2">
-              <Label htmlFor="category">Category</Label>
-              <Select value={category} onValueChange={setCategory} required>
-                <SelectTrigger id="category">
-                  <SelectValue placeholder="Select category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {categoryList.map((cat) => (
-                    <SelectItem key={cat} value={cat}>{cat}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          <div className="space-y-2">
+            <Label htmlFor="category">Category</Label>
+            <Select value={category} onValueChange={setCategory} required>
+              <SelectTrigger id="category">
+                <SelectValue placeholder="Select category" />
+              </SelectTrigger>
+              <SelectContent>
+                {categories.map((cat) => (
+                  <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="date">Date</Label>
             <Input

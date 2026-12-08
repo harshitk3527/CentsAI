@@ -1,7 +1,7 @@
 import "server-only";
 
 import { MongoClient, ObjectId, type Db, type Filter } from "mongodb";
-import type { TransactionType } from "@/lib/api-contracts";
+import { creditCategories, type TransactionType } from "@/lib/api-contracts";
 import { ConfigurationError, formatDate } from "./http";
 
 export interface UserRecord {
@@ -24,6 +24,8 @@ export interface ExpenseRecord {
   category?: string | null;
   type?: TransactionType;
 }
+
+export const nonSalaryCreditCategories = creditCategories.filter((category) => category !== "Salary");
 
 export function formatStoredTransactionDate(date: ExpenseRecord["date"]) {
   return typeof date === "string"
