@@ -132,6 +132,7 @@ async function readPeriodSummary(
         daily: [
           { $match: { ...expenseOnly, day: { $gte: shiftDate(endDate, 1 - (days ?? 30)), $lte: endDate } } },
           { $group: { _id: "$day", amount: { $sum: "$amount" } } },
+          { $sort: { _id: 1 } },
         ],
         previous: [
           { $match: { ...expenseOnly, day: { $gte: previousStart, $lt: start } } },
