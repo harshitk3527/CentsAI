@@ -19,6 +19,13 @@ export interface CategoryConfig {
   bgColor: string;
 }
 
+export const transportationCategory = "Transportation";
+export const transportationCategoryPattern = /^(travel|transport|transportation)$/i;
+
+export function normalizeExpenseCategory(category: string) {
+  return transportationCategoryPattern.test(category.trim()) ? transportationCategory : category;
+}
+
 export const categories: Record<string, CategoryConfig> & { other: CategoryConfig } = {
   salary: {
     name: "Salary",
@@ -33,13 +40,7 @@ export const categories: Record<string, CategoryConfig> & { other: CategoryConfi
     bgColor: "bg-orange-400/10",
   },
   transportation: {
-    name: "Transportation",
-    icon: Car,
-    color: "text-sky-400",
-    bgColor: "bg-sky-400/10",
-  },
-  transport: {
-    name: "Transport",
+    name: transportationCategory,
     icon: Car,
     color: "text-sky-400",
     bgColor: "bg-sky-400/10",
@@ -97,7 +98,7 @@ export function getCategoryTotals(expenses: readonly Expense[]): Record<string, 
 
 export const categoryList = [
   "Food",
-  "Transportation",
+  transportationCategory,
   "Entertainment",
   "Groceries",
   "Education",

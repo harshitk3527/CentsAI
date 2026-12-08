@@ -20,6 +20,7 @@ import {
   type TransactionPeriod,
   type TransactionResponse,
 } from "@/lib/api-contracts";
+import { normalizeExpenseCategory, transportationCategory, transportationCategoryPattern } from "@/lib/categories";
 import { authorize } from "./auth";
 import { extractTransactions } from "./ai";
 import { formatStoredTransactionDate, mongoIds, shiftDate, storedDateRange, storedTransactionDay, type ExpenseRecord } from "./db";
@@ -49,7 +50,7 @@ function toExpense({ _id, amount, category, date }: ExpenseRecord): Expense {
   return {
     id: _id.toString(),
     amount,
-    category: category ?? "Other",
+    category: normalizeExpenseCategory(category ?? "Other"),
     transactionDate: formatStoredTransactionDate(date),
   };
 }
@@ -108,6 +109,8 @@ async function readPeriodSummary(
   };
   const inPeriod = start === null ? {} : { day: { $gte: start, $lte: endDate } };
   const expenseOnly = { type: { $ne: "credit" } };
+  const category = { $ifNull: ["$category", "Other"] };
+  const isTransportation = { $regexMatch: { input: { $trim: { input: category } }, regex: transportationCategoryPattern } };
   const result = await expenses.aggregate<TransactionFacets>([
     { $match: range },
     { $set: { day: storedTransactionDay() } },
@@ -118,7 +121,7 @@ async function readPeriodSummary(
           { $match: { ...inPeriod, ...expenseOnly } },
           {
             $group: {
-              _id: { $ifNull: ["$category", "Other"] },
+              _id: { $cond: [isTransportation, transportationCategory, category] },
               amount: { $sum: "$amount" },
               count: { $sum: 1 },
               firstDay: { $min: "$day" },
@@ -196,7 +199,7 @@ export const addTransaction = apiRoute(async (request: Request, context: UserCon
     userId,
     type,
     amount,
-    category: type === "credit" ? creditCategorySchema.parse(category ?? "Salary") : category,
+    category: type === "credit" ? creditCategorySchema.parse(category ?? "Salary") : normalizeExpenseCategory(category ?? "Other"),
     date: date ?? formatDate(new Date()),
   };
   await db.collection<ExpenseRecord>("expenses").insertOne(entry);
@@ -235,7 +238,9 @@ export const updateTransaction = apiRoute(async (request: Request, context: Tran
   const { amount, category, date } = await readBody(request, transactionPatch);
   const update: Partial<Pick<ExpenseRecord, "amount" | "category" | "date">> = {
     ...(amount != null ? { amount } : {}),
-    ...(category != null ? { category: type === "credit" ? creditCategorySchema.parse(category) : category } : {}),
+    ...(category != null ? {
+      category: type === "credit" ? creditCategorySchema.parse(category) : normalizeExpenseCategory(category),
+    } : {}),
     ...(date != null ? { date } : {}),
   };
   if (Object.keys(update).length) {

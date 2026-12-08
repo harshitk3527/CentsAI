@@ -10,7 +10,7 @@ import {
   insightTextSchema,
   type SpendingInsightResponse,
 } from "@/lib/api-contracts";
-import { categoryList } from "@/lib/categories";
+import { categoryList, normalizeExpenseCategory } from "@/lib/categories";
 import { authorize } from "./auth";
 import { readBudgetAmount } from "./budgets";
 import { formatStoredTransactionDate, getDb, nonSalaryCreditCategories, shiftDate, storedDateRange, type ExpenseRecord } from "./db";
@@ -30,7 +30,7 @@ const state = new StateSchema({
 });
 
 const expenseCategories = new Map(
-  [...categoryList, "Bills", "Travel", "Transport"].map((category) => [category.toLowerCase(), category]),
+  [...categoryList, "Bills"].map((category) => [category.toLowerCase(), category]),
 );
 
 const workflow = new StateGraph(state)
@@ -65,7 +65,7 @@ const workflow = new StateGraph(state)
       if (day < startDate || day > endDate) continue;
 
       const paise = Math.round(expense.amount * 100);
-      const category = expenseCategories.get(expense.category?.trim().toLowerCase() ?? "") ?? "Other";
+      const category = expenseCategories.get(normalizeExpenseCategory(expense.category ?? "").trim().toLowerCase()) ?? "Other";
       spendingByCategory.set(category, (spendingByCategory.get(category) ?? 0) + paise);
       spendingByDate.set(day, (spendingByDate.get(day) ?? 0) + paise);
       recentExpenses += paise;

@@ -71,7 +71,8 @@ function cacheKey(db: Db, user: FinancialCacheUser, target: CacheTarget) {
     deployment, db.databaseName, user._id.toString(), revision ?? "initial",
     target.kind === "budgets" ? target.month : target.scope ?? null,
   ])).digest("hex");
-  return `centsai:finance:v1:${target.kind}:${key}`;
+  const version = target.kind === "transactions" ? "v2" : "v1";
+  return `centsai:finance:${version}:${target.kind}:${key}`;
 }
 
 export async function readFinancialCache<T>(

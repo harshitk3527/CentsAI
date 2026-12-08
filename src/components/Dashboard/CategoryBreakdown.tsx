@@ -9,7 +9,6 @@ interface CategoryBreakdownProps {
 
 const categoryColors: Record<string, string> = {
   food: "bg-orange-400",
-  transport: "bg-sky-400",
   transportation: "bg-sky-400",
   entertainment: "bg-purple-400",
   groceries: "bg-emerald-400",
