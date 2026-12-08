@@ -41,6 +41,8 @@ In **AI spending insights**, choose an expense period of one to seven calendar d
 
 Set the server-only `REDIS_URL` to your cloud Redis connection URL. Use the `rediss://` URL provided by your service for TLS. Transaction and budget reads are cached per account for 12 hours by default. Override that lifetime with `REDIS_CACHE_TTL_SECONDS`. Adding, editing, or deleting a transaction invalidates transaction reads for the account. Saving or clearing a budget invalidates its budget reads. When Redis is unavailable or unconfigured, the app reads MongoDB directly. AI insights read fresh data on every request.
 
+Redis stores separate spending summaries for the dashboard’s 7-day, 15-day, 30-day, and all-time views. Pages within each view share its summary and cache their rows separately. The keys include the current app calendar date and transaction revision.
+
 ## API
 
 Transaction routes require `Authorization: Bearer <token>`. Registration and login return `user_id`, `username`, and `token`.

@@ -50,8 +50,8 @@ export type TransactionPeriod = z.infer<typeof transactionPeriodSchema>;
 export const transactionPeriodDays = { "7d": 7, "15d": 15, "30d": 30, all: null } as const;
 export const transactionPageSize = 25;
 
-export const transactionPageSchema = z.object({
-  transactions: z.array(z.union([salaryCreditSchema, expenseSchema])),
+export const transactionRowsSchema = z.array(z.union([salaryCreditSchema, expenseSchema]));
+export const transactionPeriodSummarySchema = z.object({
   totalTransactions: z.number().int().nonnegative(),
   summary: z.object({
     endDate: dateString,
@@ -62,6 +62,9 @@ export const transactionPageSchema = z.object({
     categories: z.array(z.object({ category: z.string(), amount: z.number() })),
     dailySpending: z.array(z.object({ date: dateString, amount: z.number() })),
   }),
+});
+export const transactionPageSchema = transactionPeriodSummarySchema.extend({
+  transactions: transactionRowsSchema,
 });
 
 export type TransactionPage = z.infer<typeof transactionPageSchema>;

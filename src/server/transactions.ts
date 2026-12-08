@@ -5,17 +5,17 @@ import { z } from "zod";
 import {
   allTransactionsResponseSchema,
   dateString,
-  transactionPageSchema,
   transactionPageSize,
   transactionPeriodDays,
   transactionPeriodSchema,
+  transactionPeriodSummarySchema,
+  transactionRowsSchema,
   transactionTypeSchema,
   type AllTransactionsResponse,
   type ApiMessageResponse,
   type Expense,
   type SalaryCredit,
   type Transaction,
-  type TransactionPage,
   type TransactionPeriod,
   type TransactionResponse,
 } from "@/lib/api-contracts";
@@ -73,16 +73,30 @@ function splitTransactions(records: ExpenseRecord[]) {
 }
 
 interface TransactionFacets {
-  rows: ExpenseRecord[];
   count: { total: number }[];
   categories: { _id: string; amount: number; count: number; firstDay: string }[];
   daily: { _id: string; amount: number }[];
   previous: { amount: number }[];
 }
 
-async function readTransactionPage(
-  expenses: Collection<ExpenseRecord>, userId: string, period: TransactionPeriod, page: number, endDate: string,
-): Promise<TransactionPage> {
+async function readTransactionRows(
+  expenses: Collection<ExpenseRecord>, userId: string, start: string | null, endDate: string, page: number,
+) {
+  const range = start === null ? { userId } : { userId, ...storedDateRange(start, endDate) };
+  const rows = await expenses.aggregate<ExpenseRecord>([
+    { $match: range },
+    { $set: { day: storedTransactionDay() } },
+    ...(start === null ? [] : [{ $match: { day: { $gte: start, $lte: endDate } } }]),
+    { $sort: { day: -1, _id: -1 } },
+    { $skip: (page - 1) * transactionPageSize },
+    { $limit: transactionPageSize },
+  ], { allowDiskUse: true }).toArray();
+  return rows.map(toTransaction);
+}
+
+async function readPeriodSummary(
+  expenses: Collection<ExpenseRecord>, userId: string, period: TransactionPeriod, endDate: string,
+): Promise<z.infer<typeof transactionPeriodSummarySchema>> {
   const days = transactionPeriodDays[period];
   const start = days === null ? null : shiftDate(endDate, 1 - days);
   const previousStart = days === null ? null : shiftDate(endDate, 1 - days * 2);
@@ -96,12 +110,6 @@ async function readTransactionPage(
     { $set: { day: storedTransactionDay() } },
     {
       $facet: {
-        rows: [
-          { $match: inPeriod },
-          { $sort: { day: -1, _id: -1 } },
-          { $skip: (page - 1) * transactionPageSize },
-          { $limit: transactionPageSize },
-        ],
         count: [{ $match: inPeriod }, { $count: "total" }],
         categories: [
           { $match: { ...inPeriod, ...expenseOnly } },
@@ -130,7 +138,6 @@ async function readTransactionPage(
   const firstDay = categories.reduce((first, category) => category.firstDay < first ? category.firstDay : first, endDate);
   const daysSinceFirst = (Date.parse(endDate) - Date.parse(firstDay)) / 86_400_000;
   return {
-    transactions: (result?.rows ?? []).map(toTransaction),
     totalTransactions: result?.count[0]?.total ?? 0,
     summary: {
       endDate,
@@ -151,11 +158,20 @@ export const listTransactions = apiRoute(async (request: Request, context: UserC
   if (query.has("period") || query.has("page")) {
     const { period, page } = pageQuery.parse(Object.fromEntries(query));
     const endDate = formatDate(new Date());
-    const target = { kind: "transactions", scope: `page:${period}:${page}:${endDate}` } as const;
-    const result = await readFinancialCache(db, user, target, transactionPageSchema, () => (
-      readTransactionPage(db.collection<ExpenseRecord>("expenses"), userId, period, page, endDate)
-    ));
-    return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
+    const days = transactionPeriodDays[period];
+    const start = days === null ? null : shiftDate(endDate, 1 - days);
+    const expenses = db.collection<ExpenseRecord>("expenses");
+    const summaryTarget = { kind: "transactions", scope: `period:${period}:${endDate}` } as const;
+    const pageTarget = { kind: "transactions", scope: `rows:${period}:${page}:${endDate}` } as const;
+    const [periodSummary, transactions] = await Promise.all([
+      readFinancialCache(db, user, summaryTarget, transactionPeriodSummarySchema, () => (
+        readPeriodSummary(expenses, userId, period, endDate)
+      )),
+      readFinancialCache(db, user, pageTarget, transactionRowsSchema, () => (
+        readTransactionRows(expenses, userId, start, endDate, page)
+      )),
+    ]);
+    return Response.json({ ...periodSummary, transactions }, { headers: { "Cache-Control": "private, no-store" } });
   }
 
   const result = await readFinancialCache(db, user, transactionCache, allTransactionsResponseSchema, async () => {
