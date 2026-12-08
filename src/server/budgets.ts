@@ -71,7 +71,7 @@ export const getMonthlyBudget = apiRoute(async (request: Request, context: UserC
   }
   const [limit, totals] = await Promise.all([
     budget,
-    readFinancialCache(db, user, { kind: "transactions", scope: `monthly-totals:${month}` }, monthlyBudgetTotalsSchema, () => (
+    readFinancialCache(db, user, { kind: "budget-totals", month }, monthlyBudgetTotalsSchema, () => (
       readMonthlyTotals(db, userId, month)
     )),
   ]);

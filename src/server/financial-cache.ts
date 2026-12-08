@@ -7,7 +7,8 @@ import type { ZodType } from "zod";
 import type { FinancialCacheUser, UserRecord } from "./db";
 
 type RedisClient = ReturnType<typeof createRedisClient>;
-const defaultTtl = 12 * 60 * 60;
+const defaultTransactionTtl = 12 * 60 * 60;
+const monthlyBudgetTtl = 48 * 60 * 60;
 
 interface RedisConnection {
   client?: RedisClient;
@@ -62,17 +63,24 @@ async function getRedisClient() {
   return redis.connecting;
 }
 
-type CacheTarget = { kind: "transactions"; scope?: string } | { kind: "budgets"; month: string };
+type CacheTarget =
+  | { kind: "transactions"; scope?: string }
+  | { kind: "budgets" | "budget-totals"; month: string };
 
 function cacheKey(db: Db, user: FinancialCacheUser, target: CacheTarget) {
-  const revision = target.kind === "transactions" ? user.transactionsRevision : user.budgetsRevision;
+  const revision = target.kind === "budgets" ? user.budgetsRevision : user.transactionsRevision;
   const deployment = process.env.VERCEL_DEPLOYMENT_ID ?? process.env.VERCEL_URL ?? process.env.NODE_ENV;
   const key = createHash("sha256").update(JSON.stringify([
     deployment, db.databaseName, user._id.toString(), revision ?? "initial",
-    target.kind === "budgets" ? target.month : target.scope ?? null,
+    target.kind === "transactions" ? target.scope ?? null : target.month,
   ])).digest("hex");
-  const version = target.kind === "transactions" ? "v2" : "v1";
-  return `centsai:finance:${version}:${target.kind}:${key}`;
+  return `centsai:finance:v2:${target.kind}:${key}`;
+}
+
+function cacheTtl(target: CacheTarget) {
+  if (target.kind !== "transactions") return monthlyBudgetTtl;
+  const ttl = Number(process.env.REDIS_CACHE_TTL_SECONDS ?? defaultTransactionTtl);
+  return Number.isSafeInteger(ttl) && ttl > 0 ? ttl : defaultTransactionTtl;
 }
 
 export async function readFinancialCache<T>(
@@ -103,10 +111,9 @@ export async function readFinancialCache<T>(
   }
 
   const result = await read();
-  const ttl = Number(process.env.REDIS_CACHE_TTL_SECONDS ?? defaultTtl);
   try {
     await client.set(key, JSON.stringify(result), {
-      expiration: { type: "EX", value: Number.isSafeInteger(ttl) && ttl > 0 ? ttl : defaultTtl },
+      expiration: { type: "EX", value: cacheTtl(target) },
     });
   } catch {
     // The database value is still available when Redis cannot cache it.
@@ -117,7 +124,7 @@ export async function readFinancialCache<T>(
 export async function invalidateFinancialCache(db: Db, user: FinancialCacheUser, target: CacheTarget) {
   if (!process.env.REDIS_URL) return;
 
-  const revisionField = target.kind === "transactions" ? "transactionsRevision" : "budgetsRevision";
+  const revisionField = target.kind === "budgets" ? "budgetsRevision" : "transactionsRevision";
   try {
     // Even during a Redis outage, old cached reads must stay unreachable after a successful database write.
     await db.collection<UserRecord>("users").updateOne({ _id: user._id }, { $set: { [revisionField]: randomUUID() } });
