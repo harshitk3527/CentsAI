@@ -81,11 +81,11 @@ export default function Dashboard() {
             <PeriodSelector value={query.period} onChange={changePeriod} />
             <AddTransactionDialog onSuccess={refreshTransactions} />
             <BudgetEntryDialog budget={budget.current} onSave={budget.saveBudget} />
+            <AISpendingInsights />
           </div>
         </div>
 
         <MonthlyBudgetCard budget={budget} />
-        <AISpendingInsights />
         {summary && <SpendingInsights summary={summary} period={query.period} />}
         <AIInput onSuccess={refreshTransactions} />
 

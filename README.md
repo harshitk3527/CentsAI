@@ -37,7 +37,7 @@ In **Manual Entry**, choose **Credit**, select **Received from parents**, **Sala
 
 In **Monthly budget**, choose a calendar month and save a limit in INR. Each month has its own budget. The dashboard shows salary received, expenses, and the amount remaining or overspent for that month.
 
-In **AI spending insights**, choose an expense period of one to seven calendar days and generate a summary. Groq receives aggregated expenses for that window and the current month’s budget and recorded salary totals.
+Open **AI Spending Insights** from the dashboard controls and choose an expense period of one to seven calendar days. Groq receives aggregated spending for that window and the preceding period, plus month-to-date expenses, recorded credits, and budget figures. The result highlights specific spending patterns and suggests actions based on those figures.
 
 Set the server-only `REDIS_URL` to your cloud Redis connection URL. Use the `rediss://` URL provided by your service for TLS. Transaction and budget reads are cached per account for 12 hours by default. Override that lifetime with `REDIS_CACHE_TTL_SECONDS`. Adding, editing, or deleting a transaction invalidates transaction reads for the account. Saving or clearing a budget invalidates its budget reads. When Redis is unavailable or unconfigured, the app reads MongoDB directly. AI insights read fresh data on every request.
 

@@ -19,8 +19,11 @@ import { apiRoute, formatDate, HttpError, readBody } from "./http";
 
 const requestSchema = z.object({ days: insightDaysSchema.default(7) });
 const evidenceSchema = insightSnapshotSchema.extend({
-  spendingByCategory: z.record(z.string(), z.number()),
-  spendingByDate: z.record(z.string(), z.number()),
+  previousStartDate: z.string(),
+  previousEndDate: z.string(),
+  daysRemainingInMonth: z.number(),
+  categories: z.array(z.object({ category: z.string(), amount: z.number(), count: z.number() })),
+  peakDay: z.object({ date: z.string(), amount: z.number() }).nullable(),
 });
 const state = new StateSchema({
   userId: z.string(),
@@ -38,45 +41,66 @@ const workflow = new StateGraph(state)
     const db = await getDb();
     const endDate = formatDate(new Date());
     const startDate = shiftDate(endDate, 1 - days);
+    const previousStartDate = shiftDate(startDate, -days);
+    const previousEndDate = shiftDate(startDate, -1);
     const budgetMonth = endDate.slice(0, 7);
     const monthStart = `${budgetMonth}-01`;
+    const earliestDate = previousStartDate < monthStart ? previousStartDate : monthStart;
+    const lastDayOfMonth = new Date(`${endDate}T00:00:00.000Z`);
+    lastDayOfMonth.setUTCMonth(lastDayOfMonth.getUTCMonth() + 1, 0);
+    const daysRemainingInMonth = lastDayOfMonth.getUTCDate() - Number(endDate.slice(-2));
     const records = db.collection<ExpenseRecord>("expenses");
-    type ExpenseFields = Pick<ExpenseRecord, "amount" | "date" | "category">;
-    type SalaryFields = Pick<ExpenseRecord, "amount" | "date">;
-    const [monthlyBudget, expenses, salaryCredits] = await Promise.all([
+    type TransactionFields = Pick<ExpenseRecord, "amount" | "date" | "category" | "type">;
+    const [monthlyBudget, transactions] = await Promise.all([
       readBudgetAmount(db, userId, budgetMonth),
-      records.find<ExpenseFields>(
-        { userId, type: { $ne: "credit" }, ...storedDateRange(startDate, endDate) },
-        { projection: { _id: 0, amount: 1, date: 1, category: 1 } },
-      ).toArray(),
-      records.find<SalaryFields>(
-        { userId, type: "credit", category: { $nin: nonSalaryCreditCategories }, ...storedDateRange(monthStart, endDate) },
-        { projection: { _id: 0, amount: 1, date: 1 } },
+      records.find<TransactionFields>(
+        { userId, ...storedDateRange(earliestDate, endDate) },
+        { projection: { _id: 0, amount: 1, date: 1, category: 1, type: 1 } },
       ).toArray(),
     ]);
 
-    const spendingByCategory = new Map<string, number>();
+    const spendingByCategory = new Map<string, { paise: number; count: number }>();
     const spendingByDate = new Map<string, number>();
     let recentExpenses = 0;
+    let previousPeriodExpenses = 0;
+    let previousExpenseCount = 0;
+    let monthToDateExpenses = 0;
     let currentMonthExpensesInWindow = 0;
+    let creditsReceived = 0;
+    let salary = 0;
     let expenseCount = 0;
-    for (const expense of expenses) {
-      const day = formatStoredTransactionDate(expense.date);
-      if (day < startDate || day > endDate) continue;
+    const nonSalary = new Set<string>(nonSalaryCreditCategories);
+    for (const transaction of transactions) {
+      const day = formatStoredTransactionDate(transaction.date);
+      if (day < earliestDate || day > endDate) continue;
 
-      const paise = Math.round(expense.amount * 100);
-      const category = expenseCategories.get(normalizeExpenseCategory(expense.category ?? "").trim().toLowerCase()) ?? "Other";
-      spendingByCategory.set(category, (spendingByCategory.get(category) ?? 0) + paise);
+      const paise = Math.round(transaction.amount * 100);
+      if (transaction.type === "credit") {
+        if (day >= monthStart) {
+          creditsReceived += paise;
+          if (!nonSalary.has(transaction.category ?? "")) salary += paise;
+        }
+        continue;
+      }
+      if (day >= monthStart) monthToDateExpenses += paise;
+      if (day < startDate) {
+        if (day >= previousStartDate) {
+          previousPeriodExpenses += paise;
+          previousExpenseCount++;
+        }
+        continue;
+      }
+
+      const category = expenseCategories.get(normalizeExpenseCategory(transaction.category ?? "").trim().toLowerCase()) ?? "Other";
+      const totals = spendingByCategory.get(category) ?? { paise: 0, count: 0 };
+      spendingByCategory.set(category, { paise: totals.paise + paise, count: totals.count + 1 });
       spendingByDate.set(day, (spendingByDate.get(day) ?? 0) + paise);
       recentExpenses += paise;
       if (day >= monthStart) currentMonthExpensesInWindow += paise;
       expenseCount++;
     }
 
-    const salary = salaryCredits.reduce((total, entry) => {
-      const day = formatStoredTransactionDate(entry.date);
-      return day >= monthStart && day <= endDate ? total + Math.round(entry.amount * 100) : total;
-    }, 0);
+    const peakDay = [...spendingByDate].sort(([dayA, a], [dayB, b]) => b - a || dayA.localeCompare(dayB))[0];
 
     return {
       evidence: {
@@ -85,16 +109,28 @@ const workflow = new StateGraph(state)
         budgetMonth,
         monthlyBudget,
         salaryReceived: salary > 0 ? salary / 100 : null,
+        creditsReceived: creditsReceived > 0 ? creditsReceived / 100 : null,
         recentExpenses: recentExpenses / 100,
         expenseCount,
+        previousPeriodExpenses: previousPeriodExpenses / 100,
+        previousExpenseCount,
+        previousStartDate,
+        previousEndDate,
+        monthToDateExpenses: monthToDateExpenses / 100,
+        budgetRemaining: monthlyBudget === null ? null : (Math.round(monthlyBudget * 100) - monthToDateExpenses) / 100,
+        daysRemainingInMonth,
         currentMonthExpensesInWindow: currentMonthExpensesInWindow / 100,
-        spendingByCategory: Object.fromEntries(Array.from(spendingByCategory, ([key, paise]) => [key, paise / 100])),
-        spendingByDate: Object.fromEntries(Array.from(spendingByDate, ([key, paise]) => [key, paise / 100])),
+        categories: Array.from(spendingByCategory, ([category, { paise, count }]) => ({ category, amount: paise / 100, count }))
+          .sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category)),
+        peakDay: peakDay ? { date: peakDay[0], amount: peakDay[1] / 100 } : null,
       },
     };
   })
   .addNode("generateInsight", async ({ evidence }) => {
-    if (!evidence || (evidence.expenseCount === 0 && evidence.monthlyBudget === null && evidence.salaryReceived === null)) {
+    if (!evidence || (
+      evidence.expenseCount === 0 && evidence.previousExpenseCount === 0 && evidence.monthToDateExpenses === 0
+      && evidence.monthlyBudget === null && evidence.creditsReceived === null
+    )) {
       return { insight: null };
     }
     try {
@@ -104,12 +140,11 @@ const workflow = new StateGraph(state)
         );
       const output = await model.invoke([
         new SystemMessage([
-          "Write a brief spending insight and one to three concrete budgeting or expense-tracking actions.",
-          "Use only the recorded figures in the supplied JSON. All amounts are in INR.",
-          "Expenses only cover the inclusive startDate to endDate window. Use currentMonthExpensesInWindow when comparing spending to the budget month, because the window can cross months.",
-          "Never claim to know the full month's expenses, the budget remaining, unrecorded income, or account balances.",
-          "A null salary means no salary was logged. A null budget means no limit was set. A zero budget is a real zero-spend limit.",
-          "If no expenses were logged, say so rather than inferring that nothing was spent. Keep the summary to two short sentences and each action to one short sentence. Use plain text.",
+          "Help the user understand what changed in their recorded spending and decide what to do next. Write a two- or three-sentence summary and one to three short actions, prioritizing the most actionable item.",
+          "Lead with the strongest specific finding, such as a high-spending category, a peak day, a change from the previous equal-length period, or a budget overrun. Cite the relevant INR amounts and dates or categories. Skip comparisons without entries in both periods.",
+          "Tie each action to a supplied figure and give the user a specific category, amount, or day to review, or a realistic limit to try. Label any proposed limit as a suggestion. Avoid generic advice such as tracking expenses, spending less, or making a budget unless you say what to review or where to start.",
+          "recentExpenses, categories, and peakDay cover startDate through endDate. Compare monthlyBudget only with monthToDateExpenses or budgetRemaining. A negative budgetRemaining means the user is over budget. A null budget means no limit was set.",
+          "All figures are in INR and describe recorded transactions only. A period without entries may be incomplete. Recorded credits can include transfers and are not an account balance or recurring income. Do not infer why a purchase was made, that it was wasteful, or that any unrecorded expense or income occurred. Use plain text.",
         ].join("\n")),
         new HumanMessage(JSON.stringify(evidence)),
       ]);

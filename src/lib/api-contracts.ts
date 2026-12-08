@@ -98,8 +98,13 @@ export const insightSnapshotSchema = z.object({
   budgetMonth: monthString,
   monthlyBudget: budgetAmountSchema.nullable(),
   salaryReceived: z.number().positive().nullable(),
+  creditsReceived: z.number().positive().nullable(),
   recentExpenses: z.number(),
   expenseCount: z.number().int().nonnegative(),
+  previousPeriodExpenses: z.number(),
+  previousExpenseCount: z.number().int().nonnegative(),
+  monthToDateExpenses: z.number(),
+  budgetRemaining: z.number().nullable(),
   currentMonthExpensesInWindow: z.number(),
 });
 export const spendingInsightResponseSchema = z.object({
